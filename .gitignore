@@ -1,0 +1,18 @@
+# Local data & database artifacts (root-only so app/data/ stays tracked)
+/data/
+/1797833337810-zippto_night_owl_v1.1/
+*.duckdb
+*.duckdb.wal
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Environment & OS
+.env
+.DS_Store
+Thumbs.db

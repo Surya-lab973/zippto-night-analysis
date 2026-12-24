@@ -1,0 +1,96 @@
+# AI_LOG.md — Zippto Night Owl Analysis
+
+Tracks AI-assisted steps, schema discoveries, decisions, and verification checks.
+
+---
+
+## 2026-12-23 — Project Setup & Schema Inspection (No Analysis Yet)
+
+- **Scope requested:** Read all files in `data/raw/`, create project structure (`AGENTS.md`, `sql/`, `src/`, `app/`, `reports/`, `requirements.txt`, `AI_LOG.md`), keep `data/` gitignored, document schema, table joins, and ambiguities without running analysis.
+- **Files inspected:** Located dataset in `1797833337810-zippto_night_owl_v1.1/` (`data/raw/` did not yet exist): `README.md`, `questions.md`, `cost_sheet.json`, `cost_rider_by_hour.csv`, `stores.csv`, plus structural/header/domain inspection on `orders.csv`, `customers.csv`, `experiment_assignment.csv`, `riders.csv`.
+- **Files created:** `.gitignore`, `requirements.txt`, `AGENTS.md`, `AI_LOG.md`, and empty directories `sql/`, `src/`, `app/`, `reports/`.
+- **Environment note:** Python `3.13.5` installed; `duckdb` not yet installed in the active environment.
+
+## 2026-12-23 — Ambiguity Decisions & Raw Data Verification (No Q1–Q12 Analysis Yet)
+
+- **Re-read source specs:** `questions.md`, `README.md` (no separate data dictionary file exists), and `cost_sheet.json`. No contradictions found with user decisions. Quoted `cost_sheet.json` `notes` verbatim: contains **no refund rule**, so Option B is primary and Option C is sensitivity.
+- **Raw data copy:** Copied all 9 files from `1797833337810-zippto_night_owl_v1.1/` into `data/raw/` (originals untouched) and verified SHA-256 hashes match 100%.
+- **Verification checks performed:**
+  - **Stores:** 28 total, 7 per city, **4 `night_enabled = True` per city (16 total)**, 3 day-only per city (12 total).
+  - **Experiment assignment:** 42,000 rows, 42,000 unique `customer_id`s, **0 users in both groups**, 0 duplicate rows (`control`: 20,902; `free_delivery`: 21,098).
+  - **UTC timestamp detection vs `source_system`:** 100% match — `YYYY-MM-DDTHH:MM:SSZ` ↔ `legacy_pos` (102,224 rows), `YYYY-MM-DD HH:MM:SS` ↔ `app` (238,025 rows), 0 unmatched (total 340,249).
+  - **Duplicate field comparison after IST conversion & city standardization:** 3,702 duplicate `order_id`s (3,702 extra rows across all raw rows); source combos `('app', 'legacy_pos')`: 1,547, `('app',)`: 1,845, `('legacy_pos',)`: 310. Differ only on raw `city` (1,794), raw `created_at` (1,547), and `source_system` (1,547). **0 semantic differences** after IST & city standardization.
+  - **`2026-11-23` rows (IST):** **0 `DELIVERED`**, **0 `CANCELLED`**, **36 `REFUNDED`** (`30` in `00:00–04:00`, `6` in `04:00–05:03:47`) — all 36 linked to `2026-11-22` day orders. All `DELIVERED`/`CANCELLED` orders span `2026-08-03 06:00:31` to `2026-11-22 23:59:33 IST`. Nights since launch = **56** (`2026-09-28`–`2026-11-22`, store cost **₹2,060,800**); adding a 57th empty night (`2026-11-23`) adds **+₹36,800** total (**+₹9,200/city**) → ₹2,097,600.
+- **Updated:** `AGENTS.md` §2, §3, §5 and `AI_LOG.md`. Stopped before running analysis as instructed.
+
+## 2026-12-23 — Raw Data Audit (`src/audit.py` → `reports/data_audit.md`)
+
+- **Created & ran:** `src/audit.py` (Python stdlib, read-only on `data/raw/`) producing `reports/data_audit.md`.
+- **Key audit findings:**
+  - **Exact vs `order_id` duplicates:** `1,133` exact full-row duplicates vs `3,702` duplicate `order_id` rows (differing only on `city`, `created_at`, `source_system`; `0` semantic diffs after IST & city standardization).
+  - **City spelling variants:** `102,359` raw rows (30.08%) non-canonical across 13 raw spellings; `0` cross-table mismatches after standardization.
+  - **UTC timestamps:** `102,224` raw rows (30.04%), 100% match with `legacy_pos`. Converting UTC → IST flips `17,710` rows across day/night, `10,423` across dates, and `201` across the `2026-09-28` launch cutoff.
+  - **Refunds:** `10,128` raw rows (`10,005` deduped), all `<order_id>-R`, all linked to `DELIVERED` parents, all logged **exactly +6.0 hours** after parent (`4,303` day/night bucket flips, `3,845` date flips, `33` launch-cutoff flips; `9,932` partial, `66` equal to `gmv`, `7` equal to `gmv - discount`).
+  - **Test orders & orphans:** `917` raw `is_test = True` rows (`886` `DELIVERED`, `31` `CANCELLED`), all `C_TEST_QA` / `T`-prefixed / `gmv = 1.0`. Accounts for **100%** of orphan keys (`917`) and **100%** of `discount > gmv` rows (`171`).
+  - **Nulls, status, values, promos, experiment:** `promo_code` blank (`280,899`), `delivered_minutes` blank (`18,921` — strictly `CANCELLED`/`REFUNDED`). `34,251` raw `DELIVERED` rows hit `delivered_minutes == promised_minutes`. `promised_minutes` is always `10` (day) / `15` (night) for non-refunds. `SAVE15`/`NIGHT15` follow exact 15% capped at ₹75 (`0` anomalies). Night delivery fees since launch: `control` = ₹25.0 (100%), `free_delivery` = ₹0.0 (100%). Experiment assignment: `0` users in both groups.
+
+## 2026-12-23 — Cleaning Pipeline (`src/clean.py` → `data/zippto.duckdb` & `reports/cleaning_log.md`)
+
+- **Environment:** Installed `duckdb 2.0.1`.
+- **Created & ran twice (rerunnability verified):** `src/clean.py` reads `data/raw/` strictly read-only and rebuilds `data/zippto.duckdb` (16 tables: `raw_*` + dimensions + `delivered_orders`, `cancelled_orders`, `refunds`).
+- **Fixes during build:** Replaced `INTERVAL 5 HOUR 30 MINUTE` with `INTERVAL 330 MINUTE` for DuckDB 2.0 syntax; aligned exact-duplicate subset check using `oid_group_size = 1` instead of comparing arbitrary `ROW_NUMBER()` assignments across two windows.
+- **Reconciliation (exact):** `340,249` raw − `3,702` dups − `900` test (`870` `DELIVERED`, `30` `CANCELLED`) − `8,661` `cancelled_orders` − `10,005` `refunds` = **`316,981` `delivered_orders`**.
+- **Verifications passed:** `1,133` exact dups + `2,569` non-exact `order_id` dups = `3,702` (all exact dups included); `0` business-field diffs after IST/city standardization; `10,005` refunds matched 1:1 to delivered parents with `0` exceeding parent GMV (`-3,374,553.45` reconciled exactly); last delivered order = `2026-11-22 23:59:33 IST`; `56` nights since launch (`896` store-nights, all active, `0` zero-order).
+- **Stopped after cleaning** as requested (no Q1–Q12 analysis yet).
+
+## 2026-12-23 — Q1–Q12 SQL Queries & Margin Build-Up (`sql/*.sql`, `src/run_answers.py` → `reports/answers.md`)
+
+- **Created:** `sql/q01.sql`–`sql/q12.sql`, `sql/margin.sql` (3 parts: `night_vs_day`, `by_city`, `by_hour_band_x_city`), and `src/run_answers.py` (read-only on `data/zippto.duckdb`).
+- **Verified cost sheet & zero-order store-nights:** Quoted `cost_sheet.json` verbatim (no refund rule → Option B primary, Option C sensitivity). Verified on `delivered_orders` only: `896` store-nights (`16 × 56`), `896` active, **`0` zero-order store-nights** (min = `10` at `SGUR02` on `2026-11-22`, median = `31`, avg = `32.75`, max = `66`).
+- **Headline results:** Q1 = `316,981`; Q2 = Bengaluru ₹32.12M, Mumbai ₹29.16M, Gurugram ₹17.02M, Hyderabad ₹16.82M; Q3 = `16.8904%`; Q4 = Night ₹475.08 vs Day ₹575.30; Q5 = Night `80.31%` (15m SLA) vs Day `66.58%` (10m SLA); Q6 = Night `−₹24.36` (Opt C `−₹34.44`) vs Day `₹94.88` (Opt C `₹86.76`); Q7 = **Hyderabad** (`−₹54.67` Opt B / `−₹63.64` Opt C per order; Gurugram has slightly larger total loss `−₹280,221.90` Opt B); Q8 = `85.72%`; Q9 = Night `2.72%` vs Day `1.81%`; Q10 = `3,702` (reproduced via SQL); Q11 = `102,224` (reproduced via SQL); Q12 ITT = `free_delivery` `0.746706` vs `control` `0.650129` (**+14.85%**).
+- **Stopped before experiment analysis** as requested.
+
+## 2026-12-23 — Experiment Analysis (`src/experiment.py` → `reports/experiment.md`)
+
+- **Created & ran:** `src/experiment.py` (user-level analysis on all `42,000` assigned users, `B = 10,000` nonparametric bootstrap, fixed `seed = 42`, read-only on `data/zippto.duckdb`).
+- **Randomisation:** SRM χ² = `0.915` (`p = 0.3389`; no SRM overall or by city). All `|SMD| <= 0.0306` (`days_since_signup` `p=0.0088`, `pre_active` `p=0.0017` — small nominal p due to `N=42k`, tiny SMDs). 100% clean fee compliance (`₹0` vs `₹25` night, `₹15` day).
+- **Primary outcomes (since launch, excl. fixed store cost):**
+  - Night orders/user: `+0.0966` (`[+0.0671, +0.1259]`), **`+14.85%`** (`[+10.11%, +19.78%]`), `p < 0.0001`.
+  - Night var. CM/user (Opt B): **`−₹12.73`** (`[−₹14.35, −₹11.14]`), `p < 0.0001` (Opt C: `−₹13.64`).
+  - Total var. CM/user (Opt B): **`−₹7.75`** (`[−₹13.99, −₹1.63]`), `p = 0.0132` (Opt C: `−₹8.77`; DiD Opt B: `−₹5.15`, CI `[−₹10.99, +₹0.61]`, `p = 0.0847`).
+- **Decomposition & novelty:** Lost fees on baseline orders `−₹16.25/u`, ex-fee gain on extra orders `+₹3.30/u` (break-even lift = **`+73.2%`** Opt B / **`+104.1%`** Opt C), mix `+₹0.22/u`. Weekly lift decayed sharply from **W9 `+36.57%`** to **W16 `−0.03%`** (WLS slope `−0.00333`/u/wk `p < 0.0001`; OLS `−4.26 pp/wk` `p = 0.0022`; Spearman `ρ = −0.881` `p = 0.0039`).
+- **Stopped after experiment analysis** without recommending beyond what the intervals support.
+
+## 2026-12-23 — Dashboard Extract, Scenarios Memo, Streamlit App & Tests
+
+- **Created & ran:**
+  - `src/build_extract.py` → `app/data/` (`1,575.4 KB` total across 6 files: `anon_user_orders.parquet`, `order_cube.parquet`, `store_nights.parquet`, `experiment_weekly.parquet`, `experiment_summary.json`, `cost_params.json`). **0 raw `customer_id` / `order_id` / exact timestamps**.
+  - `src/scenarios.py` → `reports/scenarios.md` (estimated night P&L if all 42,000 users paid ₹25 night fee using `control` behaviour: **−₹446,228.75** Opt B / **−₹722,643.83** Opt C; Bengaluru **+₹46,640.40** Opt B; break-even **38.9** orders/store-night Opt B vs estimated **30.5**).
+  - `app/metrics.py` & `app/dashboard.py` — Streamlit + Altair interactive dashboard with sidebar filters (`city`, `hour band`, `week`, `experiment group`, period, Opt B/C), exact recomputed ratios (incl. dynamic repeat rate via anonymised `anon_user_key`), store-cost safety rule (automatically shows margin *before* night store cost with warning when single experiment group or day-only is selected, and at hourly drill-down grain), City → Store → Hour drill-down, Weekly Trends, and Night Experiment tab with weekly lift + 95% bootstrap CIs and margin decomposition.
+  - `tests/test_dashboard.py` — 9 `unittest` checks covering no raw IDs, exact match to `reports/answers.md` (Q1–Q9, Q12), single-group store-cost guard, and filtered repeat rate vs live DuckDB. All **9/9 PASS** in `1.67s`.
+- **Updated:** `requirements.txt` (aligned with `altair`, `numpy`, `scipy`).
+
+## 2026-12-23 — Dashboard UI Fixes & Expanded Tests (`app/dashboard.py`, `tests/test_dashboard.py`)
+
+- **No calculations changed** (`app/metrics.py` untouched).
+- **UI updates in `app/dashboard.py`:**
+  - Replaced `st.metric(..., delta)` arrows/green styling with plain `st.caption(...)` lines on all KPI cards (headline and experiment tabs).
+  - Set `labelLimit=0, labelPadding=8` on Altair x-axes so `"Contribution Margin"` (and decomposition/weekly labels) display in full without truncation.
+  - Added Indian-style currency formatting (`₹ Cr` / `₹ L` / Indian comma grouping) and `%` formatting across City Summary, Store Drill-Down, and Night Experiment tables.
+  - Added warning banner when a single experiment group is selected together with pre-launch weeks (W1–W8, before `2026-09-28`).
+  - Updated empty-selection and zero-row messages to clearly show `"No data"` with zero errors or `NaN`s.
+- **Test results:** Expanded `tests/test_dashboard.py` to 14 tests (including exact Night-only / Hyderabad / Day-only targets, empty filters, pre-launch night-only view, and single-group + pre-launch warning via Streamlit `AppTest`). **`14 / 14 PASS`** in `6.71s`.
+
+## 2026-12-23 — Streamlit Community Cloud Prep (`.gitignore`, ID Scan, UI Polish)
+
+- Updated `.gitignore`: anchored `/data/` (so `app/data/` stays tracked) and ignored `/1797833337810-zippto_night_owl_v1.1/`.
+- Verified `app/data/` sizes (`1.58 MB` total across 6 files) and raw ID scan (**0 raw IDs** in `app/data/`). Scanned repo & `reports/`: `reports/data_audit.md` has `61` hits (`35` unique synthetic example IDs from the audit examples); `AGENTS.md`, `AI_LOG.md`, `src/audit.py` mention only `C_TEST_QA`. All other files/reports: `0` hits.
+- Updated `app/dashboard.py`: added prominent notice on the `Night Experiment` tab that sidebar filters do not apply; replaced long Weekly Trends chart titles with concise `alt.TitleParams` titles + subtitles to prevent clipping.
+- Verified `requirements.txt` covers all dashboard imports (`altair`, `pandas`, `pyarrow`, `streamlit`) plus pipeline deps (`duckdb`, `numpy`, `scipy`).
+- Ran `python -m unittest discover -s tests -v`: **`14 / 14 PASS`** in `6.78s`.
+- Initialized local repo (`git init -b main`) and verified ignore rules via `git check-ignore`. Waiting on user confirmation regarding `reports/data_audit.md` example IDs and GitHub remote URL before committing & pushing.
+
+## 2026-12-24 — Audit Report ID Masking & GitHub Prep
+
+- Updated `src/audit.py` with `mask_ids_in_text()` to mask sample `C######`, `O#######(-R)`, and `T#######` IDs (preserving `C_TEST_QA` and `-R` suffix) and regenerated `reports/data_audit.md`.
+- Verified **0 unmasked customer/order IDs** and **0 secret patterns** across repo files outside gitignored `/data/` and `/1797833337810-zippto_night_owl_v1.1/`.
