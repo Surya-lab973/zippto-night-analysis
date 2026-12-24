@@ -94,3 +94,9 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 
 - Updated `src/audit.py` with `mask_ids_in_text()` to mask sample `C######`, `O#######(-R)`, and `T#######` IDs (preserving `C_TEST_QA` and `-R` suffix) and regenerated `reports/data_audit.md`.
 - Verified **0 unmasked customer/order IDs** and **0 secret patterns** across repo files outside gitignored `/data/` and `/1797833337810-zippto_night_owl_v1.1/`.
+
+## 2026-12-24 — CFO Decision Memo (`reports/cfo_memo.md`)
+
+- Wrote 1-page plain-English CFO memo using only verified figures from `reports/answers.md`, `reports/experiment.md`, and `reports/scenarios.md`.
+- Recommended ending free night delivery while noting nights remain unprofitable overall even at ₹25 fee (est. `−₹446,229` Opt B / `−₹722,644` Opt C over 56 nights).
+- Included city-level break-even comparison, proposed 8-week paid-fee trial (`1 Jan – 26 Feb 2027`) with measurable stop rule (`39` / `47` orders/store-night), and all 5 required risks.
