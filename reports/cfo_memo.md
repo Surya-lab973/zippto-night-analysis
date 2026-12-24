@@ -16,7 +16,7 @@
 
 ## City Plan & Stop Rule *(Estimates, Option B)*
 
-| City | Expected *(est.)* | Opt B BE *(est.)* | Est. 8-Wk P&L | Action / Stop Rule (25 Feb 2027) |
+| City | Expected orders/store-night *(est.)* | Opt B BE *(est.)* | Est. 8-Wk P&L | Action / Stop Rule (25 Feb 2027) |
 | --- | ---: | ---: | ---: | --- |
 | Bengaluru | 42.6 | 39.1 | +₹46,640 | Trial; close if trailing 4-wk < **39.1** |
 | Mumbai | 36.7 | 39.0 | −₹30,530 | Trial; close if trailing 4-wk < **39.0** |

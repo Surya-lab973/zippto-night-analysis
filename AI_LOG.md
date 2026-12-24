@@ -115,3 +115,11 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 - Added one-line note explaining the **₹207 gap** between the sum of city-level estimates (`−₹446,021`) and pooled all-city estimate (`−₹446,229`, 0.05%).
 - Moved file references strictly to the footer; formatted cleanly to **1 A4 page at 11pt** (`Segoe UI`, native `₹` glyph) via `src/build_cfo_pdf.py`.
 - Verified `reports/cfo_memo.pdf` = **61,883 bytes, exactly 1 page**.
+
+## 2026-12-24 — Final Full Report (`report.md`/`report.pdf`), CFO Memo Label & `README.md`
+
+- Renamed CFO memo column header `"Expected (est.)"` → `"Expected orders/store-night (est.)"` in `reports/cfo_memo.md` and `src/build_cfo_pdf.py`; rebuilt `reports/cfo_memo.pdf` (`61,926` bytes, **1 page**).
+- Created `src/build_report.py` assembling `reports/report.md` (`50,999` bytes) and `reports/report.pdf` (`150,423` bytes, **16 pages**) directly from verified repo files (summary & decision, data quality + reconciliation, unit economics incl. before-vs-after store cost check, 12-question answer table with full SQL, experiment analysis, assumptions & sensitivities, and AI judgment log incl. the `.gitignore` `data/` rule and ~50→~39 free-delivery-mix break-even corrections).
+- Caught & fixed two report-builder issues during PDF verification: (1) excluded embedded `sql/margin.sql` dump from `m_hb` so it wouldn't overflow a PDF frame, and split tall code blocks across table rows for clean pagination; (2) replaced inner `|` separators inside Q1–Q12 Answer cells with `·` so all **18/18** Markdown/PDF tables have consistent column counts (`0` truncated cells, `max_sql_line = 96`).
+- Created root `README.md` with live dashboard link (`https://zippto-night-analysis-project.streamlit.app/`), deliverable links, decision summary, repo tree, and reproduction steps.
+- Verified **13/13 relative links valid**, **0 unmasked raw IDs**, **1/1 page CFO memo PDF**, and **18/18 consistent report tables**.

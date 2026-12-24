@@ -124,11 +124,11 @@ def build_pdf() -> None:
         Spacer(1, 2),
     ]
 
-    col_widths = [29 * mm, 24 * mm, 24 * mm, 29 * mm, 72 * mm]
+    col_widths = [25 * mm, 37 * mm, 21 * mm, 25 * mm, 70 * mm]
     table_data = [
         [
             Paragraph("City", s_th),
-            Paragraph("Expected<br/>(est.)", s_thr),
+            Paragraph("Expected orders/<br/>store-night (est.)", s_thr),
             Paragraph("Opt B BE<br/>(est.)", s_thr),
             Paragraph("Est. 8-Wk<br/>P&amp;L", s_thr),
             Paragraph("Action / Stop Rule (25 Feb 2027)", s_th),
