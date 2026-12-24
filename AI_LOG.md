@@ -100,3 +100,10 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 - Wrote 1-page plain-English CFO memo using only verified figures from `reports/answers.md`, `reports/experiment.md`, and `reports/scenarios.md`.
 - Recommended ending free night delivery while noting nights remain unprofitable overall even at ₹25 fee (est. `−₹446,229` Opt B / `−₹722,644` Opt C over 56 nights).
 - Included city-level break-even comparison, proposed 8-week paid-fee trial (`1 Jan – 26 Feb 2027`) with measurable stop rule (`39` / `47` orders/store-night), and all 5 required risks.
+
+## 2026-12-24 — CFO Memo Corrections (`reports/cfo_memo.md`)
+
+- Changed "standard fee" wording to **"₹25 night delivery fee"** throughout.
+- Set exact 8-week trial window to **1 January – 25 February 2027** (56 nights, review date **25 February 2027**).
+- Replaced single pooled stop rule with **per-city stop rules** (Opt B / Opt C break-even orders/store-night verified from `data/zippto.duckdb`: Bengaluru `39.1`/`47.8`, Mumbai `39.0`/`47.5`, Hyderabad `37.6`/`43.1`, Gurugram `39.6`/`48.6`), stating that night service closes in any city missing its target on 25 February 2027.
+- Reflected in the recommendation that, as an **estimate** using control-group behaviour, **Bengaluru is the only city already expected to break even under Option B** (`42.6` vs `39.1`, est. `+₹46,640`), while **no city** breaks even under Option C.
