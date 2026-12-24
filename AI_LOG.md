@@ -107,3 +107,11 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 - Set exact 8-week trial window to **1 January – 25 February 2027** (56 nights, review date **25 February 2027**).
 - Replaced single pooled stop rule with **per-city stop rules** (Opt B / Opt C break-even orders/store-night verified from `data/zippto.duckdb`: Bengaluru `39.1`/`47.8`, Mumbai `39.0`/`47.5`, Hyderabad `37.6`/`43.1`, Gurugram `39.6`/`48.6`), stating that night service closes in any city missing its target on 25 February 2027.
 - Reflected in the recommendation that, as an **estimate** using control-group behaviour, **Bengaluru is the only city already expected to break even under Option B** (`42.6` vs `39.1`, est. `+₹46,640`), while **no city** breaks even under Option C.
+
+## 2026-12-24 — Revised CFO Memo & 1-Page A4 PDF (`reports/cfo_memo.md`, `reports/cfo_memo.pdf`, `src/build_cfo_pdf.py`)
+
+- Revised decision to: end free night delivery (₹25 night delivery fee), **close night service in Hyderabad and Gurugram** (subject to avoidable store cost), and run the **8-week trial (1 Jan – 25 Feb 2027) in Bengaluru and Mumbai only**.
+- Stop rule uses **Option B break-even per city** (Bengaluru `39.1`, Mumbai `39.0` orders/store-night); **Option C** shown only as a risk (`47.8` / `47.5` — neither city expected to meet it).
+- Added one-line note explaining the **₹207 gap** between the sum of city-level estimates (`−₹446,021`) and pooled all-city estimate (`−₹446,229`, 0.05%).
+- Moved file references strictly to the footer; formatted cleanly to **1 A4 page at 11pt** (`Segoe UI`, native `₹` glyph) via `src/build_cfo_pdf.py`.
+- Verified `reports/cfo_memo.pdf` = **61,883 bytes, exactly 1 page**.
