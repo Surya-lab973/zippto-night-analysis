@@ -32,6 +32,7 @@ from ask_data import (
     SQLValidationError,
     ask_the_data,
     get_gemini_config,
+    sanitize_markdown_text,
 )
 
 DATA_DIR = APP_DIR / "data"
@@ -886,7 +887,7 @@ def main() -> None:
             if not res.answerable:
                 st.warning(res.explanation)
             else:
-                st.markdown(res.explanation)
+                st.markdown(sanitize_markdown_text(res.explanation))
                 with st.expander("View generated DuckDB SQL", expanded=(idx_h == 0)):
                     st.code(res.sql, language="sql")
                 if res.df is not None:

@@ -153,6 +153,7 @@ You are a senior data analyst writing ONE read-only DuckDB SELECT query against 
 - Contribution margin BEFORE night store cost (Option B primary) = SUM(net_rev_b - rider_cost - packaging_cost).
 - Contribution margin AFTER night store cost = (margin before store cost) - (SUM(store_nights.night_store_cost) for matching city/week when night is included; 0 for day).
   IMPORTANT: Do NOT join store_nights directly to order_cube (causes fan-out)! Aggregate each table separately in CTEs, then join or subtract!
+- WORST / BEST / HIGHEST / LOWEST MARGIN DEFAULT: Unless the user explicitly asks for "total" margin (e.g., total INR loss/profit), ALWAYS rank and answer using **margin PER ORDER after night store cost** (Option B primary). When answering a worst/best/ranking margin question by city or store, SELECT and return **both** `cm_per_order_b` AND `cm_total_b` ordered by `cm_per_order_b` so the explanation can state the basis used and note if the total-margin ranking differs (for example, Hyderabad is worst per night order at -54.67, while Gurugram is worst by total night loss at -280,221.90).
 - Option C uses net_rev_c instead of net_rev_b.
 - Repeat rate = % of distinct anon_user_key with SUM(orders) >= 2 in the filtered slice of anon_user_orders.
   IMPORTANT: Always aggregate anon_user_orders by anon_user_key first in a CTE, then compute COUNT(*) FILTER (WHERE total_orders >= 2) * 100.0 / COUNT(*).
@@ -189,6 +190,11 @@ class AskResult:
     df: pd.DataFrame | None
     truncated: bool = False
     reason: str = ""
+
+
+def sanitize_markdown_text(text: str) -> str:
+    """Prevent Streamlit from treating literal '$' characters as LaTeX math delimiters."""
+    return re.sub(r"(?<!\\)\$", r"\\$", text)
 
 
 def _strip_string_literals(sql: str) -> str:
@@ -481,14 +487,21 @@ def ask_the_data(
     explain_prompt = (
         "You are a concise, careful data analyst. Answer the user's question in 2-4 plain-English sentences "
         "using ONLY the SQL query and returned rows below. NEVER invent or extrapolate numbers not present "
-        "in the result rows. If the rows are empty, say no matching data was found. Remind the user of key "
-        "context where relevant (e.g., 15m night vs 10m day SLA, Option B vs C refund rule, or blended vs paid-fee forecast).\n\n"
+        "in the result rows. If the rows are empty, say no matching data was found.\n"
+        "Formatting & relevance rules:\n"
+        "- Always use the Rupee symbol '₹' for money. NEVER use '$'. Do NOT write LaTeX math.\n"
+        "- Answer ONLY what the user asked. Do NOT add unrelated remarks (for example, do NOT mention SLA "
+        "or 10m vs 15m promise times unless the user asked about on-time % or delivery speed, and do NOT "
+        "mention forecasts unless asked).\n"
+        "- For margin questions, explicitly state which basis was used (per order after night store cost, "
+        "Option B vs total vs before store cost). If both per-order and total margin appear in the rows and "
+        "a different city/item ranks worst or best by total, explicitly mention that.\n\n"
         f"Question: {q}\n"
         f"SQL executed:\n{clean_sql}\n"
         f"Row count returned: {len(df)} (truncated={truncated})\n"
         f"Rows (JSON, max 50 shown):\n{json.dumps(preview_rows, default=str)}"
     )
-    explanation = _call_gemini(api_key, model, explain_prompt)
+    explanation = sanitize_markdown_text(_call_gemini(api_key, model, explain_prompt))
 
     return AskResult(
         answerable=True,

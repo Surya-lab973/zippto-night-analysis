@@ -267,6 +267,70 @@ class TestAskDataSecurityAndAnswers(unittest.TestCase):
             self.assertNotIn(secret, str(ctx2.exception))
             self.assertIn("[REDACTED]", str(ctx2.exception))
 
+    # ------------------------------------------------------------------
+    # 5. Regression tests for Ask the Data UX & accuracy bugs
+    # ------------------------------------------------------------------
+    def test_sanitize_markdown_escapes_dollar_not_rupee(self) -> None:
+        raw = "Margin is $-24.36 vs $94.88, already escaped \\$5, and ₹-54.67."
+        cleaned = ask_data.sanitize_markdown_text(raw)
+        self.assertEqual(cleaned, "Margin is \\$-24.36 vs \\$94.88, already escaped \\$5, and ₹-54.67.")
+
+    def test_worst_night_city_per_order_vs_total_regression(self) -> None:
+        sql = """
+        WITH o AS (
+            SELECT city, SUM(orders) AS ord, SUM(net_rev_b - rider_cost - packaging_cost) AS var_b
+            FROM order_cube
+            WHERE since_launch = TRUE AND is_night = TRUE
+            GROUP BY city
+        ),
+        s AS (
+            SELECT city, SUM(night_store_cost) AS sc FROM store_nights GROUP BY city
+        )
+        SELECT
+            o.city,
+            ROUND((o.var_b - s.sc) / o.ord, 2) AS cm_per_order_b,
+            ROUND(o.var_b - s.sc, 2) AS cm_total_b
+        FROM o JOIN s ON o.city = s.city
+        ORDER BY cm_per_order_b ASC;
+        """
+        _, df, _ = ask_data.execute_safe_sql(sql)
+        # Worst per order = Hyderabad (-54.67)
+        self.assertEqual(df.iloc[0]["city"], "Hyderabad")
+        self.assertAlmostEqual(float(df.iloc[0]["cm_per_order_b"]), -54.67, places=2)
+        # Worst by total = Gurugram (-280,221.90)
+        worst_total_row = df.loc[df["cm_total_b"].idxmin()]
+        self.assertEqual(worst_total_row["city"], "Gurugram")
+        self.assertAlmostEqual(float(worst_total_row["cm_total_b"]), -280_221.90, places=2)
+
+    def test_prompts_enforce_margin_default_rupee_and_no_sla_filler(self) -> None:
+        self.assertIn("cm_per_order_b", ask_data.SCHEMA_AND_DEFINITIONS)
+        self.assertIn("cm_total_b", ask_data.SCHEMA_AND_DEFINITIONS)
+        self.assertIn("per order after night store cost", ask_data.SCHEMA_AND_DEFINITIONS.lower())
+
+        captured_prompts: list[str] = []
+
+        def fake_gemini(api_key: str, model: str, prompt: str) -> str:
+            captured_prompts.append(prompt)
+            if len(captured_prompts) == 1:
+                return json.dumps({
+                    "answerable": True,
+                    "sql": "SELECT SUM(orders) AS total_orders FROM order_cube;",
+                    "reason": "",
+                })
+            return "Value moved from $10 to $20 (₹316,981 orders)."
+
+        with patch.object(ask_data, "_call_gemini", side_effect=fake_gemini):
+            res = ask_data.ask_the_data("How many delivered orders?", api_key="fake-test-key")
+        self.assertEqual(len(captured_prompts), 2)
+        exp_prompt = captured_prompts[1]
+        self.assertIn("NEVER use '$'", exp_prompt)
+        self.assertIn("Do NOT add unrelated remarks", exp_prompt)
+        self.assertNotIn("Remind the user of key context", exp_prompt)
+        # Dollar signs in LLM output must be escaped before display
+        self.assertIn(r"\$10", res.explanation)
+        self.assertIn(r"\$20", res.explanation)
+        self.assertIn("₹", res.explanation)
+
 
 if __name__ == "__main__":
     unittest.main()
