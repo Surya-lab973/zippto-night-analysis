@@ -699,20 +699,29 @@ def main() -> None:
                 y=alt.Y("lo95_osn:Q"),
                 y2="hi95_osn:Q",
             )
-            .transform_calculate(lo95_osn="datum.lo95 / 4.0", hi95_osn="datum.hi95 / 4.0")
+            .transform_calculate(lo95_osn="datum.paid_fee_lo95 / 4.0", hi95_osn="datum.paid_fee_hi95 / 4.0")
         )
-        fc_line = (
+        fc_paid_line = (
             alt.Chart(f_c)
             .mark_line(color="#e76f51", strokeDash=[5, 3], strokeWidth=2, point=True)
             .encode(
                 x="night_date:T",
-                y="forecast_orders_per_store_night:Q",
+                y="paid_fee_orders_per_store_night:Q",
                 tooltip=[
                     alt.Tooltip("night_date:T", format="%Y-%m-%d"),
-                    alt.Tooltip("forecast_orders_per_store_night:Q", format=".1f", title="Forecast ord/SN"),
-                    alt.Tooltip("lo95:Q", format=".1f", title="95% PI Low (city)"),
-                    alt.Tooltip("hi95:Q", format=".1f", title="95% PI High (city)"),
+                    alt.Tooltip("paid_fee_orders_per_store_night:Q", format=".1f", title="Paid-fee fcst (est.)"),
+                    alt.Tooltip("forecast_orders_per_store_night:Q", format=".1f", title="With-offer fcst"),
+                    alt.Tooltip("paid_fee_lo95:Q", format=".1f", title="Daily 95% PI Low (city)"),
+                    alt.Tooltip("paid_fee_hi95:Q", format=".1f", title="Daily 95% PI High (city)"),
                 ],
+            )
+        )
+        fc_offer_line = (
+            alt.Chart(f_c)
+            .mark_line(color="#94a3b8", strokeDash=[2, 2], strokeWidth=1.5)
+            .encode(
+                x="night_date:T",
+                y="forecast_orders_per_store_night:Q",
             )
         )
         be_line = (
@@ -721,11 +730,14 @@ def main() -> None:
             .encode(y="be:Q")
         )
         st.altair_chart(
-            (band95 + hist_line + fc_line + be_line).properties(
+            (band95 + hist_line + fc_offer_line + fc_paid_line + be_line).properties(
                 height=310,
                 title=alt.TitleParams(
                     f"{fc_city} — Daily Night Orders / Store-Night (8-Wk History + 4-Wk Forecast)",
-                    subtitle=f"Shaded = 95% PI · Teal dashed line = Option B break-even ({be_val:.1f} ord/store-night) · 4 night stores",
+                    subtitle=(
+                        f"Orange = paid-fee forecast (est.) w/ single-day 95% PI · Grey = with-offer forecast · "
+                        f"Teal = Opt B break-even ({be_val:.1f} ord/SN)"
+                    ),
                     anchor="start",
                     fontSize=13,
                     subtitleFontSize=11,
@@ -737,21 +749,24 @@ def main() -> None:
         )
 
         # Summary vs Break-Even & Holdout Tables
-        bl, br = st.columns([1.2, 1.0])
+        bl, br = st.columns([1.25, 1.0])
         with bl:
-            st.markdown("**4-Week Forecast vs Break-Even (Orders / Store-Night)**")
+            st.markdown("**4-Week Paid-Fee Forecast vs Break-Even (Orders / Store-Night, *est.*)**")
             sum_df = pd.DataFrame(bonus_fc_sum["cities"])
             st.dataframe(
                 pd.DataFrame({
                     "City": sum_df["city"],
                     "Model": sum_df["model_selected"],
-                    "Forecast (blended)": sum_df["forecast_avg_osn"].map(lambda x: f"{x:.1f}"),
-                    "Paid-Fee Est. (ctrl)": sum_df["ctrl_paid_est_osn"].map(lambda x: f"{x:.1f}"),
+                    "With-Offer Fcst": sum_df["forecast_avg_osn"].map(lambda x: f"{x:.1f}"),
+                    "Paid-Fee Fcst (est.)": sum_df["paid_fee_avg_osn"].map(lambda x: f"{x:.1f}"),
                     "Opt B BE": sum_df["be_opt_b_osn"].map(lambda x: f"{x:.1f}"),
-                    "Gap vs BE": sum_df["gap_vs_be_osn"].map(lambda x: f"{x:+.1f}"),
+                    "Gap vs BE (paid)": sum_df["gap_vs_be_osn"].map(lambda x: f"{x:+.1f}"),
                 }),
                 hide_index=True,
                 width="stretch",
+            )
+            st.caption(
+                "**Gap vs BE** uses the **paid-fee forecast (est.)**. Shaded 95% band covers a **single day**, not the 4-week average."
             )
         with br:
             st.markdown("**14-Day Holdout Metrics (W15–W16)**")
@@ -766,6 +781,9 @@ def main() -> None:
                 }),
                 hide_index=True,
                 width="stretch",
+            )
+            st.caption(
+                "Each city's model was chosen on this same 2-week holdout, so the selected model's error may be **optimistic**."
             )
 
 

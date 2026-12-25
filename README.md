@@ -51,7 +51,7 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 │   ├── build_report.py       # Assembles reports/report.md and reports/report.pdf
 │   └── bonus.py              # Bonus A (DiD) and Bonus B (4-wk forecast) generator
 ├── tests/
-│   └── test_dashboard.py     # 14 unittest + Streamlit AppTest checks
+│   └── test_dashboard.py     # 15 unittest + Streamlit AppTest checks
 ├── AGENTS.md                 # Confirmed schema, business rules & decisions
 ├── AI_LOG.md                 # Chronological log of AI steps, checks & fixes
 └── requirements.txt          # Python dependencies

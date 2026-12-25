@@ -72,6 +72,12 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
         fc = pd.read_parquet(DATA_DIR / "bonus_forecast_daily.parquet")
         self.assertEqual(len(fc), 28 * 4)
         self.assertTrue((fc["lo95"] >= 0).all())
+        self.assertIn("paid_fee_orders_per_store_night", fc.columns)
+        fsum = json.loads((DATA_DIR / "bonus_forecast_summary.json").read_text(encoding="utf-8"))
+        for c in fsum["cities"]:
+            expected_paid = c["forecast_avg_osn"] * (c["ctrl_paid_est_osn"] / c["hist_avg_osn"])
+            self.assertAlmostEqual(c["paid_fee_avg_osn"], expected_paid, places=5)
+            self.assertAlmostEqual(c["gap_vs_be_osn"], c["paid_fee_avg_osn"] - c["be_opt_b_osn"], places=5)
         at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30)
         at.run()
         self.assertFalse(at.exception)

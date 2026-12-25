@@ -374,22 +374,42 @@ def run_bonus_b(con: duckdb.DuckDBPyConnection) -> tuple[pd.DataFrame, pd.DataFr
         avg_ols_osn = float(np.mean(yhat_ols)) / NIGHT_STORES_PER_CITY
         avg_sn_osn = float(np.mean(yhat_sn)) / NIGHT_STORES_PER_CITY
         hist_osn = float(np.mean(y_all)) / NIGHT_STORES_PER_CITY
+        paid_factor = CITY_CTRL_EST_OSN[city] / hist_osn
+        paid_avg_osn = avg_fc_osn * paid_factor
+        paid_28d_total = float(np.sum(use_hat)) * paid_factor
         trend_per_day = float(beta_f[7])
         be_b = CITY_BE_OPT_B[city]
+        paid_lo95_avg_osn = (float(np.mean(use_lo95)) / NIGHT_STORES_PER_CITY) * paid_factor
+        paid_hi95_avg_osn = (float(np.mean(use_hi95)) / NIGHT_STORES_PER_CITY) * paid_factor
+
+        # Add paid-fee forecast columns to daily rows for this city
+        for row in fc_rows[-len(f_dates):]:
+            row["paid_fee_factor"] = paid_factor
+            row["paid_fee_forecast_orders"] = row["forecast_orders"] * paid_factor
+            row["paid_fee_lo95"] = row["lo95"] * paid_factor
+            row["paid_fee_hi95"] = row["hi95"] * paid_factor
+            row["paid_fee_orders_per_store_night"] = row["forecast_orders_per_store_night"] * paid_factor
+
         city_summary.append({
             "city": city,
             "model_selected": winner,
             "hist_avg_daily": float(np.mean(y_all)),
             "hist_avg_osn": hist_osn,
             "ctrl_paid_est_osn": CITY_CTRL_EST_OSN[city],
+            "paid_fee_factor": paid_factor,
             "forecast_28d_total": float(np.sum(use_hat)),
             "forecast_avg_daily": avg_fc_daily,
             "forecast_avg_osn": avg_fc_osn,
+            "paid_fee_28d_total": paid_28d_total,
+            "paid_fee_avg_osn": paid_avg_osn,
+            "paid_fee_lo95_avg_osn": paid_lo95_avg_osn,
+            "paid_fee_hi95_avg_osn": paid_hi95_avg_osn,
             "ols_avg_osn": avg_ols_osn,
             "naive_avg_osn": avg_sn_osn,
             "ols_trend_orders_per_week": trend_per_day * 7.0,
             "be_opt_b_osn": be_b,
-            "gap_vs_be_osn": avg_fc_osn - be_b,
+            "gap_vs_be_osn": paid_avg_osn - be_b,
+            "with_offer_gap_vs_be_osn": avg_fc_osn - be_b,
             "forecast_lo95_avg_osn": float(np.mean(use_lo95)) / NIGHT_STORES_PER_CITY,
             "forecast_hi95_avg_osn": float(np.mean(use_hi95)) / NIGHT_STORES_PER_CITY,
         })
@@ -457,6 +477,7 @@ def write_bonus_md(did: dict, wk_did: pd.DataFrame, holdout: pd.DataFrame, fc_df
         "",
         f"- **Train:** `{fc_sum['train_range']}` · **Holdout Test:** `{fc_sum['holdout_range']}` · **Forecast Horizon:** `{fc_sum['forecast_range']}`.",
         "- Models compared: **Seasonal-Naive (DOW)** (repeats last training value for each weekday; lag-7 empirical PIs) vs **OLS (DOW + linear trend)** (weekday fixed effects + linear time trend; exact OLS t-distribution PIs).",
+        "- **Selection-bias note on holdout error:** Each city's selected model was chosen using the **same 2-week holdout (`W15–W16`)** used to report its error below, so the selected model's reported error may be **optimistic**. Both models are shown side by side for transparency.",
         "",
         "| City | Model | MAE (ord/day) | RMSE (ord/day) | MAPE (%) | 95% PI Coverage | Bias (pred−actual) |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
@@ -467,32 +488,36 @@ def write_bonus_md(did: dict, wk_did: pd.DataFrame, holdout: pd.DataFrame, fc_df
         )
     L.extend([
         "",
-        "### B.2 4-Week Forecast vs City Option B Break-Even (Orders / Store-Night)",
+        "### B.2 Paid-Fee Forecast vs City Option B Break-Even (Orders / Store-Night, *Estimate*)",
         "",
-        "*Note: Each city has **4 night-enabled stores**. Historical and forecast totals reflect the **50/50 blended experiment history**; the verified all-paid `control`-group estimate from `reports/scenarios.md` is included for direct comparison.*",
+        "*Formula: **Paid-fee forecast (est.)** = **With-offer forecast** × (`control-based paid-fee est. ord/SN` ÷ `actual blended ord/SN since launch`). Each city has **4 night-enabled stores**. **Gap vs BE** is computed strictly from the **paid-fee forecast**; the with-offer forecast is shown separately.*",
+        "*Interval note: The `[lo, hi]` ranges below are the **average of the 28 daily 95% prediction interval bounds** (single-day spread), **not** a 95% interval for the 4-week average itself.*",
         "",
-        "| City | Selected Model | Hist. Avg Ord/SN *(blended)* | Forecast 28d Total | Forecast Avg Ord/SN [95% PI] | OLS Trend (ord/wk) | Paid-Fee Est. Ord/SN *(`control`)* | Opt B BE Ord/SN | Forecast Gap vs BE |",
+        "| City | Selected Model | Hist. Avg Ord/SN *(with offer)* | With-Offer Forecast Ord/SN | Paid-Fee Scale Factor | **Paid-Fee Forecast Ord/SN *(est.)*** | Avg Daily 95% PI *(est., paid)* | Opt B BE Ord/SN | **Gap vs BE *(paid-fee)*** |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for cs in fc_sum["cities"]:
         L.append(
-            f"| **{cs['city']}** | {cs['model_selected']} | {cs['hist_avg_osn']:.1f} | {cs['forecast_28d_total']:,.0f} | "
-            f"**{cs['forecast_avg_osn']:.1f}** [{cs['forecast_lo95_avg_osn']:.1f}, {cs['forecast_hi95_avg_osn']:.1f}] | "
-            f"{cs['ols_trend_orders_per_week']:+.2f} | {cs['ctrl_paid_est_osn']:.1f} | {cs['be_opt_b_osn']:.1f} | {cs['gap_vs_be_osn']:+.1f} |"
+            f"| **{cs['city']}** | {cs['model_selected']} | {cs['hist_avg_osn']:.1f} | {cs['forecast_avg_osn']:.1f} | "
+            f"{cs['paid_fee_factor']:.3f}× | **{cs['paid_fee_avg_osn']:.1f}** | "
+            f"[{cs['paid_fee_lo95_avg_osn']:.1f}, {cs['paid_fee_hi95_avg_osn']:.1f}] | "
+            f"{cs['be_opt_b_osn']:.1f} | **{cs['gap_vs_be_osn']:+.1f}** |"
         )
 
     L.extend([
         "",
         "### B.3 Daily Forecast Table (28 Days, 2026-11-23 to 2026-12-20, Selected Model)",
         "",
-        "| Date | City | Forecast Orders | 80% PI | 95% PI | Ord / Store-Night | Opt B BE |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        "*Interval note: Every 80% PI and 95% PI below is a **single-day** prediction interval for that date's city night orders (not a 4-week-average interval).*",
+        "",
+        "| Date | City | With-Offer Forecast | Daily 80% PI *(with offer)* | Daily 95% PI *(with offer)* | Paid-Fee Forecast *(est.)* | Paid-Fee Ord/SN *(est.)* | Opt B BE |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for _, r in fc_df.sort_values(["night_date", "city"]).iterrows():
         L.append(
             f"| {r['night_date'].strftime('%Y-%m-%d')} | {r['city']} | {r['forecast_orders']:.1f} | "
             f"[{r['lo80']:.1f}, {r['hi80']:.1f}] | [{r['lo95']:.1f}, {r['hi95']:.1f}] | "
-            f"{r['forecast_orders_per_store_night']:.1f} | {r['be_opt_b_per_store_night']:.1f} |"
+            f"{r['paid_fee_forecast_orders']:.1f} | {r['paid_fee_orders_per_store_night']:.1f} | {r['be_opt_b_per_store_night']:.1f} |"
         )
     L.append("")
     OUT_MD.write_text("\n".join(L), encoding="utf-8")
