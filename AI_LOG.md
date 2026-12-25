@@ -139,3 +139,14 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
   - Explicitly stated that selecting each city's model on the same 2-week holdout (`W15–W16`) may make reported holdout error **optimistic**.
   - Explicitly clarified that the 80%/95% PIs cover a **single day**, and summary table ranges are the average of the 28 daily PI bounds (not a 4-week-average PI).
   - Updated `README.md` test count (`14` → `15`) and added paid-fee forecast & gap assertions in `tests/test_dashboard.py`. All **15 / 15 PASS** in `7.093s`. Existing verified numbers **unchanged**.
+
+## 2026-12-25 — Bonus C: "Ask the Data" Tab (`app/ask_data.py`, `app/dashboard.py`, `tests/test_ask_data.py`)
+
+- **Security first:** Added `.streamlit/secrets.toml` to `.gitignore`, verified via `git check-ignore`, and created it locally with a placeholder `GEMINI_API_KEY` (never printed, logged, or committed).
+- **SDK & model (checked official docs):** Installed official **`google-genai 3.12.0`** (`from google import genai`). Configurable free-tier default: **`gemini-3.5-flash-lite`** (overridable via `GEMINI_MODEL` in secrets/env or UI input). Added `google-genai>=1.0.0` to `requirements.txt`.
+- **Architecture (`app/ask_data.py`):** Two-step Gemini flow (`question -> strict JSON DuckDB SQL -> validate -> execute -> explain returned rows only`) with:
+  - Full schema of all 8 `app/data/*.parquet` tables, exact metric definitions (night, launch, AOV, Option B/C margin, refunds, repeat rate, store cost), and explicit list of unanswerable topics (raw IDs, cancelled orders, raw duplicate/UTC counts, exact timestamps).
+  - Defense-in-depth safety: single `SELECT`/`WITH` only, no SQL comments, DDL/DML/PRAGMA/file/URL/system functions blocked, explicit 8-table allowlist (incl. comma joins), URL/path literal filter, locked in-memory DuckDB (`enable_external_access = false`, `allow_unsigned_extensions = false`, `lock_configuration = true`), `MAX_ROWS = 200`, `QUERY_TIMEOUT_SEC = 5.0` via `con.interrupt()`, and UI cap `MAX_QUESTIONS_PER_SESSION = 15`.
+  - Friendly error handling for missing/placeholder keys, `429`/quota errors, unknown model IDs, and API key redaction in error strings.
+- **Test results:** `test_ask_data.py` **`17 / 17 PASS`** (9 verified Q1–Q9 queries, 22 malicious SQL injections, row limit, disabled external access, timeout cancellation, missing key, rate limit, key redaction, unanswerable refusal, mocked pipeline) + `test_dashboard.py` **`15 / 15 PASS`** (6-tab `AppTest`). Initial timeout test used `COUNT(*) FROM order_cube CROSS JOIN order_cube`, which DuckDB optimised away in 2ms; switched to `SUM(hash(...))` on `anon_user_orders` to exercise real mid-query cancellation.
+- **Honest gap noted:** Live Gemini LLM SQL-generation calls were **not** exercised because `.streamlit/secrets.toml` holds a placeholder key; add a real free-tier key to validate live phrasing/accuracy in the browser.

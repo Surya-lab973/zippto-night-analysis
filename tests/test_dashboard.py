@@ -81,7 +81,7 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
         at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30)
         at.run()
         self.assertFalse(at.exception)
-        self.assertEqual(len(at.tabs), 5)
+        self.assertEqual(len(at.tabs), 6)
 
     def test_q1_total_delivered_orders_all_16_weeks(self) -> None:
         oc, sn, au = apply_filters(self.oc, self.sn, self.au, since_launch_only=False)

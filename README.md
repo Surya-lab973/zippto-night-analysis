@@ -24,9 +24,10 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 
 ```text
 ├── app/
-│   ├── dashboard.py          # Interactive Streamlit + Altair dashboard
+│   ├── dashboard.py          # Interactive Streamlit + Altair dashboard (6 tabs)
 │   ├── metrics.py            # Shared exact KPI, repeat-rate, and store-cost logic
-│   └── data/                 # Tracked anonymised/aggregated Parquet & JSON extracts (1.58 MB)
+│   ├── ask_data.py           # Safe Gemini NL-to-DuckDB-SQL engine (Bonus C)
+│   └── data/                 # Tracked anonymised/aggregated Parquet & JSON extracts (1.57 MB)
 ├── data/                     # Gitignored (/data/): raw CSVs + local DuckDB database
 ├── reports/
 │   ├── cfo_memo.md / .pdf    # 1-page A4 CFO decision memo
@@ -51,7 +52,8 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 │   ├── build_report.py       # Assembles reports/report.md and reports/report.pdf
 │   └── bonus.py              # Bonus A (DiD) and Bonus B (4-wk forecast) generator
 ├── tests/
-│   └── test_dashboard.py     # 15 unittest + Streamlit AppTest checks
+│   ├── test_dashboard.py     # 15 unittest + Streamlit AppTest checks
+│   └── test_ask_data.py      # Bonus C SQL security, verified Q&A & error-handling tests
 ├── AGENTS.md                 # Confirmed schema, business rules & decisions
 ├── AI_LOG.md                 # Chronological log of AI steps, checks & fixes
 └── requirements.txt          # Python dependencies
@@ -88,3 +90,14 @@ streamlit run app/dashboard.py
 ```
 
 *Dashboard-only runs require only `app/data/` (already committed) and `streamlit run app/dashboard.py`.*
+
+### Optional: Enabling the "Ask the Data" Tab (Gemini API)
+
+The **Ask the Data** tab uses the official `google-genai` SDK with a configurable free-tier model (default: `gemini-3.5-flash-lite`) and runs strictly validated, read-only DuckDB `SELECT` queries against `app/data/` only (external access disabled, 200-row cap, 5s timeout, 15 questions/session).
+
+- **Local:** add your key to `.streamlit/secrets.toml` (already in `.gitignore`; never commit it):
+  ```toml
+  GEMINI_API_KEY = "your-gemini-api-key"
+  GEMINI_MODEL = "gemini-3.5-flash-lite"
+  ```
+- **Streamlit Community Cloud:** paste the same two lines into **App Settings → Secrets**.

@@ -22,6 +22,17 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from metrics import NIGHT_BAND, apply_filters, compute_kpis
+from ask_data import (
+    AskDataError,
+    DEFAULT_MODEL,
+    MAX_QUESTIONS_PER_SESSION,
+    MAX_ROWS,
+    QUERY_TIMEOUT_SEC,
+    QueryTimeoutError,
+    SQLValidationError,
+    ask_the_data,
+    get_gemini_config,
+)
 
 DATA_DIR = APP_DIR / "data"
 
@@ -234,8 +245,15 @@ def main() -> None:
     # ------------------------------------------------------------------
     # Tabs
     # ------------------------------------------------------------------
-    tab_overview, tab_drill, tab_weekly, tab_exp, tab_bonus = st.tabs(
-        ["Overview & Margin", "City → Store → Hour", "Weekly Trends", "Night Experiment", "Bonus: Day Lift & Forecast"]
+    tab_overview, tab_drill, tab_weekly, tab_exp, tab_bonus, tab_ask = st.tabs(
+        [
+            "Overview & Margin",
+            "City → Store → Hour",
+            "Weekly Trends",
+            "Night Experiment",
+            "Bonus: Day Lift & Forecast",
+            "Ask the Data",
+        ]
     )
 
     # --- TAB 1: Overview & Margin ---
@@ -785,6 +803,97 @@ def main() -> None:
             st.caption(
                 "Each city's model was chosen on this same 2-week holdout, so the selected model's error may be **optimistic**."
             )
+
+    # --- TAB 6: Ask the Data (Gemini NL-to-SQL on app/data only) ---
+    with tab_ask:
+        st.subheader("Ask the Data (Gemini API + Sandboxed DuckDB)")
+        st.info(
+            "ℹ️ **Sidebar filters do not apply to this tab.** Queries run read-only against the 8 anonymised "
+            f"tables in `app/data/` only (external access disabled, max {MAX_ROWS} rows, {QUERY_TIMEOUT_SEC:.0f}s timeout). "
+            "No raw customer or order IDs exist in this extract."
+        )
+
+        # Read key safely from st.secrets or env; NEVER print or display the key.
+        secrets_dict = None
+        try:
+            secrets_dict = dict(st.secrets)
+        except Exception:
+            secrets_dict = None
+        api_key, default_model = get_gemini_config(secrets_dict)
+
+        if "ask_data_count" not in st.session_state:
+            st.session_state["ask_data_count"] = 0
+        if "ask_data_history" not in st.session_state:
+            st.session_state["ask_data_history"] = []
+
+        used = int(st.session_state["ask_data_count"])
+        remaining = max(0, MAX_QUESTIONS_PER_SESSION - used)
+
+        col_m, col_c = st.columns([2, 1])
+        with col_m:
+            model_name = st.text_input(
+                "Gemini model (configurable)",
+                value=default_model,
+                key="ask_model_name",
+                help="Defaults to a free-tier Flash-Lite model (`gemini-3.5-flash-lite`). Override via GEMINI_MODEL in secrets or here.",
+            )
+        with col_c:
+            st.metric("Questions Left", f"{remaining} / {MAX_QUESTIONS_PER_SESSION}")
+            st.caption("Session cap")
+
+        if not api_key:
+            st.warning(
+                "🔑 **No Gemini API key configured.** Add your real key to `.streamlit/secrets.toml` locally "
+                "(gitignored) or in Streamlit Community Cloud **App Settings → Secrets**:\n\n"
+                "```toml\nGEMINI_API_KEY = \"your-key\"\nGEMINI_MODEL = \"gemini-3.5-flash-lite\"\n```"
+            )
+
+        sample_qs = (
+            "Examples: *What is the night vs day AOV since launch?* · "
+            "*Which city has the worst night contribution margin per order after store cost (Option B)?* · "
+            "*What is the night repeat rate since launch?*"
+        )
+        st.caption(sample_qs)
+
+        with st.form("ask_data_form", clear_on_submit=False):
+            user_q = st.text_input(
+                "Ask a business question about the Zippto Night Owl extract:",
+                placeholder="e.g., What is the net GMV by city since launch?",
+            )
+            submitted = st.form_submit_button(
+                "Run Question",
+                disabled=(not api_key or remaining <= 0),
+            )
+
+        if submitted:
+            if remaining <= 0:
+                st.error(f"Session limit reached ({MAX_QUESTIONS_PER_SESSION} questions). Refresh the page to reset.")
+            elif not user_q.strip():
+                st.warning("Please type a question first.")
+            else:
+                st.session_state["ask_data_count"] = used + 1
+                with st.spinner("Generating SQL, validating, running on sandboxed DuckDB, and explaining results…"):
+                    try:
+                        res = ask_the_data(user_q, api_key=api_key, model=model_name.strip() or DEFAULT_MODEL)
+                        st.session_state["ask_data_history"].insert(0, (user_q.strip(), res))
+                    except (SQLValidationError, QueryTimeoutError, AskDataError) as exc:
+                        st.error(str(exc))
+                    except Exception:
+                        st.error("Unexpected error while running the query. Please rephrase your question.")
+
+        for idx_h, (q_txt, res) in enumerate(st.session_state["ask_data_history"]):
+            st.markdown(f"**Q:** {q_txt}")
+            if not res.answerable:
+                st.warning(res.explanation)
+            else:
+                st.markdown(res.explanation)
+                with st.expander("View generated DuckDB SQL", expanded=(idx_h == 0)):
+                    st.code(res.sql, language="sql")
+                if res.df is not None:
+                    if res.truncated:
+                        st.caption(f"Showing first {MAX_ROWS} rows (result truncated).")
+                    st.dataframe(res.df, hide_index=True, width="stretch")
+            st.divider()
 
 
 if __name__ == "__main__":
