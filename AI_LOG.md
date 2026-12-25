@@ -156,3 +156,9 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 - **Mistake 1 — Ambiguous "worst/best margin" default:** `SCHEMA_AND_DEFINITIONS` did not specify that "worst/best margin" must default to **per order after night store cost** (Option B) unless the user asks for total — causing risk of ranking by total loss (Gurugram `−₹280,221.90`) instead of per-order loss (Hyderabad `−₹54.67/order`). Fixed prompt to default to `cm_per_order_b` while returning both `cm_per_order_b` and `cm_total_b`, explicitly stating the basis used and noting when the total-margin ranking differs.
 - **Mistake 2 — LaTeX `$` rendering & unrelated remarks:** Explainer prompt allowed `$` signs and instructed the model to volunteer unrelated context (e.g., 15m/10m SLA reminders). Fixed prompt to require **`₹` only (never `$`, no LaTeX)** and answer **only what was asked**; added `sanitize_markdown_text()` (escapes bare `$` → `\$`, preserving `₹` and `\$`) in both `app/ask_data.py` and `app/dashboard.py`.
 - **Regression tests added (`tests/test_ask_data.py`):** `test_sanitize_markdown_escapes_dollar_not_rupee`, `test_worst_night_city_per_order_vs_total_regression` (Hyderabad `−54.67`/order vs Gurugram `−280,221.90` total), and `test_prompts_enforce_margin_default_rupee_and_no_sla_filler`.
+
+## 2026-12-25 — Ask the Data Answer Polish & Full Report Rebuild
+
+- Updated `app/ask_data.py` prompts to: (1) never label totals as "per order", (2) return **all cities** (no `LIMIT 1`) with both `cm_per_order_b` and `cm_total_b` for worst/best margin questions, and (3) show counts as **whole numbers** (no trailing `.0`).
+- Updated `src/build_report.py` §7 (AI Judgment) to include the Bonus B and Ask the Data mistakes (ranking by total, garbled `₹`/LaTeX `$` text, unrelated SLA remarks).
+- Rebuilt `reports/report.md` and `reports/report.pdf`; verified `18/18` consistent tables, `0` cutoffs (`max_sql_line = 96`), and expanded prompt regression assertions.

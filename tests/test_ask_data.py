@@ -306,6 +306,10 @@ class TestAskDataSecurityAndAnswers(unittest.TestCase):
         self.assertIn("cm_per_order_b", ask_data.SCHEMA_AND_DEFINITIONS)
         self.assertIn("cm_total_b", ask_data.SCHEMA_AND_DEFINITIONS)
         self.assertIn("per order after night store cost", ask_data.SCHEMA_AND_DEFINITIONS.lower())
+        self.assertIn("ALL cities", ask_data.SCHEMA_AND_DEFINITIONS)
+        self.assertIn("LIMIT 1", ask_data.SCHEMA_AND_DEFINITIONS)
+        self.assertIn("NEVER label a total", ask_data.SCHEMA_AND_DEFINITIONS)
+        self.assertIn("whole numbers", ask_data.SCHEMA_AND_DEFINITIONS.lower())
 
         captured_prompts: list[str] = []
 
@@ -324,6 +328,8 @@ class TestAskDataSecurityAndAnswers(unittest.TestCase):
         self.assertEqual(len(captured_prompts), 2)
         exp_prompt = captured_prompts[1]
         self.assertIn("NEVER use '$'", exp_prompt)
+        self.assertIn("whole numbers", exp_prompt.lower())
+        self.assertIn("NEVER label a total", exp_prompt)
         self.assertIn("Do NOT add unrelated remarks", exp_prompt)
         self.assertNotIn("Remind the user of key context", exp_prompt)
         # Dollar signs in LLM output must be escaped before display
