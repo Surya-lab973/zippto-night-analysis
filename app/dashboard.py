@@ -44,6 +44,17 @@ def load_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame,
     return order_cube, store_nights, anon_users, exp_weekly, exp_summary, cost_params
 
 
+@st.cache_data
+def load_bonus() -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    bonus_did = json.loads((DATA_DIR / "bonus_did.json").read_text(encoding="utf-8"))
+    bonus_wk_did = pd.read_parquet(DATA_DIR / "bonus_weekly_did.parquet")
+    bonus_hist = pd.read_parquet(DATA_DIR / "bonus_history_daily.parquet")
+    bonus_fc = pd.read_parquet(DATA_DIR / "bonus_forecast_daily.parquet")
+    bonus_holdout = pd.read_parquet(DATA_DIR / "bonus_holdout_metrics.parquet")
+    bonus_fc_sum = json.loads((DATA_DIR / "bonus_forecast_summary.json").read_text(encoding="utf-8"))
+    return bonus_did, bonus_wk_did, bonus_hist, bonus_fc, bonus_holdout, bonus_fc_sum
+
+
 def _indian_int_str(n: int) -> str:
     s = str(abs(n))
     if len(s) <= 3:
@@ -223,8 +234,8 @@ def main() -> None:
     # ------------------------------------------------------------------
     # Tabs
     # ------------------------------------------------------------------
-    tab_overview, tab_drill, tab_weekly, tab_exp = st.tabs(
-        ["Overview & Margin", "City → Store → Hour", "Weekly Trends", "Night Experiment"]
+    tab_overview, tab_drill, tab_weekly, tab_exp, tab_bonus = st.tabs(
+        ["Overview & Margin", "City → Store → Hour", "Weekly Trends", "Night Experiment", "Bonus: Day Lift & Forecast"]
     )
 
     # --- TAB 1: Overview & Margin ---
@@ -604,6 +615,158 @@ def main() -> None:
             "p (boot)": exp_weekly["p_boot"].map(lambda x: "<0.0001" if x < 1e-4 else f"{x:.4f}"),
         })
         st.dataframe(exp_tbl, hide_index=True, width="stretch")
+
+    # --- TAB 5: Bonus (Day-Order DiD & 4-Week Night Forecast) ---
+    with tab_bonus:
+        bonus_did, bonus_wk_did, bonus_hist, bonus_fc, bonus_holdout, bonus_fc_sum = load_bonus()
+        st.info(
+            "ℹ️ **Sidebar filters do not apply to this tab.** Both bonus analyses use precomputed datasets "
+            "across all 42,000 assigned users (Bonus A) and 56 launch nights per city (Bonus B)."
+        )
+
+        st.subheader("Bonus A — Do Night Users Order More During the Day? (DiD)")
+        st.warning(
+            "⚠️ **Selection bias warning:** Do **not** interpret the observational DiD as causal — "
+            "cohort membership (`≥1` night order since launch) is self-selected post-launch. "
+            "Use the **randomised experiment day-order result** below as the causal check."
+        )
+        b1, b2, b3, b4 = st.columns(4)
+        with b1:
+            st.metric("Obs. DiD (Day Ord / User)", f"{bonus_did['did_estimate']:+.4f}")
+            st.caption(f"95% CI [{bonus_did['did_ci_lo']:+.4f}, {bonus_did['did_ci_hi']:+.4f}] (p={bonus_did['did_p_boot']:.4f})")
+        with b2:
+            st.metric("Pre-Trend Slope (W1–W8)", f"{bonus_did['pretrend_slope_per_week']:+.5f}/wk")
+            st.caption(f"p = {bonus_did['pretrend_p']:.4f}")
+        with b3:
+            st.metric("RCT Post Day Diff (T−C)", f"{bonus_did['rct_post_day_diff']:+.4f}")
+            st.caption(f"Causal check | Welch p = {bonus_did['rct_post_day_p']:.4f}")
+        with b4:
+            st.metric("RCT Day DiD (Post−Pre)", f"{bonus_did['rct_did_day_diff']:+.4f}")
+            st.caption(f"Causal check | Welch p = {bonus_did['rct_did_day_p']:.4f}")
+
+        launch_rule = alt.Chart(pd.DataFrame({"week_label": ["W9"]})).mark_rule(strokeDash=[4, 4], color="#666").encode(x="week_label:O")
+        wk_ch = (
+            alt.Chart(bonus_wk_did)
+            .mark_line(point=True)
+            .encode(
+                x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                y=alt.Y("day_orders_per_user:Q", title="Day Orders / User"),
+                color=alt.Color("cohort:N", title="Cohort"),
+                tooltip=["week_label", "cohort", alt.Tooltip("day_orders_per_user:Q", format=".4f")],
+            )
+            .properties(
+                height=260,
+                title=alt.TitleParams(
+                    "Weekly Day Orders per User",
+                    subtitle="Night users vs non-night users (dashed line = W9 night launch)",
+                    anchor="start",
+                    fontSize=13,
+                    subtitleFontSize=11,
+                    subtitleColor="#666",
+                    offset=8,
+                ),
+            )
+        )
+        st.altair_chart(wk_ch + launch_rule, width="stretch")
+
+        st.divider()
+        st.subheader("Bonus B — 4-Week Daily Night Order Forecast by City")
+        st.caption(
+            "⚠️ **Caveats:** **8 weeks (56 days) of history is limited** (no annual/holiday seasonality), and "
+            "**historical data includes the 50% `free_delivery` offer** (lift faded from +36.57% in W9 to −0.03% in W16). "
+            "Forecast totals therefore reflect blended history rather than a pure paid-fee steady state."
+        )
+        fc_city = st.selectbox("Select city for forecast chart", sorted(bonus_fc["city"].unique()), key="bonus_fc_city")
+        h_c = bonus_hist[bonus_hist["city"] == fc_city].copy()
+        h_c["series"] = "Actual (blended history)"
+        f_c = bonus_fc[bonus_fc["city"] == fc_city].copy()
+        be_val = float(f_c["be_opt_b_per_store_night"].iloc[0])
+
+        hist_line = (
+            alt.Chart(h_c)
+            .mark_line(color="#264653", strokeWidth=2)
+            .encode(
+                x=alt.X("night_date:T", title="Date"),
+                y=alt.Y("orders_per_store_night:Q", title="Orders / Store-Night"),
+                tooltip=[alt.Tooltip("night_date:T", format="%Y-%m-%d"), alt.Tooltip("orders_per_store_night:Q", format=".1f", title="Actual ord/SN")],
+            )
+        )
+        band95 = (
+            alt.Chart(f_c)
+            .mark_area(color="#e76f51", opacity=0.18)
+            .encode(
+                x="night_date:T",
+                y=alt.Y("lo95_osn:Q"),
+                y2="hi95_osn:Q",
+            )
+            .transform_calculate(lo95_osn="datum.lo95 / 4.0", hi95_osn="datum.hi95 / 4.0")
+        )
+        fc_line = (
+            alt.Chart(f_c)
+            .mark_line(color="#e76f51", strokeDash=[5, 3], strokeWidth=2, point=True)
+            .encode(
+                x="night_date:T",
+                y="forecast_orders_per_store_night:Q",
+                tooltip=[
+                    alt.Tooltip("night_date:T", format="%Y-%m-%d"),
+                    alt.Tooltip("forecast_orders_per_store_night:Q", format=".1f", title="Forecast ord/SN"),
+                    alt.Tooltip("lo95:Q", format=".1f", title="95% PI Low (city)"),
+                    alt.Tooltip("hi95:Q", format=".1f", title="95% PI High (city)"),
+                ],
+            )
+        )
+        be_line = (
+            alt.Chart(pd.DataFrame({"be": [be_val]}))
+            .mark_rule(color="#0f766e", strokeDash=[6, 4], strokeWidth=1.8)
+            .encode(y="be:Q")
+        )
+        st.altair_chart(
+            (band95 + hist_line + fc_line + be_line).properties(
+                height=310,
+                title=alt.TitleParams(
+                    f"{fc_city} — Daily Night Orders / Store-Night (8-Wk History + 4-Wk Forecast)",
+                    subtitle=f"Shaded = 95% PI · Teal dashed line = Option B break-even ({be_val:.1f} ord/store-night) · 4 night stores",
+                    anchor="start",
+                    fontSize=13,
+                    subtitleFontSize=11,
+                    subtitleColor="#666",
+                    offset=8,
+                ),
+            ),
+            width="stretch",
+        )
+
+        # Summary vs Break-Even & Holdout Tables
+        bl, br = st.columns([1.2, 1.0])
+        with bl:
+            st.markdown("**4-Week Forecast vs Break-Even (Orders / Store-Night)**")
+            sum_df = pd.DataFrame(bonus_fc_sum["cities"])
+            st.dataframe(
+                pd.DataFrame({
+                    "City": sum_df["city"],
+                    "Model": sum_df["model_selected"],
+                    "Forecast (blended)": sum_df["forecast_avg_osn"].map(lambda x: f"{x:.1f}"),
+                    "Paid-Fee Est. (ctrl)": sum_df["ctrl_paid_est_osn"].map(lambda x: f"{x:.1f}"),
+                    "Opt B BE": sum_df["be_opt_b_osn"].map(lambda x: f"{x:.1f}"),
+                    "Gap vs BE": sum_df["gap_vs_be_osn"].map(lambda x: f"{x:+.1f}"),
+                }),
+                hide_index=True,
+                width="stretch",
+            )
+        with br:
+            st.markdown("**14-Day Holdout Metrics (W15–W16)**")
+            st.dataframe(
+                pd.DataFrame({
+                    "City": bonus_holdout["city"],
+                    "Model": bonus_holdout["model"],
+                    "MAE": bonus_holdout["mae"].map(lambda x: f"{x:.2f}"),
+                    "RMSE": bonus_holdout["rmse"].map(lambda x: f"{x:.2f}"),
+                    "MAPE": bonus_holdout["mape_pct"].map(fmt_pct),
+                    "95% Cov.": bonus_holdout["cov95_pct"].map(lambda x: f"{x:.1f}%"),
+                }),
+                hide_index=True,
+                width="stretch",
+            )
 
 
 if __name__ == "__main__":

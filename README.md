@@ -12,7 +12,7 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 
 - **[Full Analysis Report (PDF)](reports/report.pdf)** · **[Markdown](reports/report.md)** — data quality, unit economics, 12-question answer table with exact SQL, experiment analysis, assumptions/sensitivities, and AI judgment log.
 - **[1-Page CFO Memo (PDF)](reports/cfo_memo.pdf)** · **[Markdown](reports/cfo_memo.md)** — executive decision brief.
-- Supporting reports: [Data Audit](reports/data_audit.md) · [Cleaning Log](reports/cleaning_log.md) · [Q1–Q12 & Margin Build-Up](reports/answers.md) · [Experiment Analysis](reports/experiment.md) · [Scenario Memo](reports/scenarios.md) · [Business Rules](AGENTS.md) · [AI Work Log](AI_LOG.md)
+- Supporting reports: [Data Audit](reports/data_audit.md) · [Cleaning Log](reports/cleaning_log.md) · [Q1–Q12 & Margin Build-Up](reports/answers.md) · [Experiment Analysis](reports/experiment.md) · [Scenario Memo](reports/scenarios.md) · [Bonus: Day Lift & Forecast](reports/bonus.md) · [Business Rules](AGENTS.md) · [AI Work Log](AI_LOG.md)
 
 ## Decision *(Recommendation)*
 
@@ -35,7 +35,8 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 │   ├── cleaning_log.md       # Step-by-step row reconciliation & QA assertions
 │   ├── data_audit.md         # Raw data audit (sample IDs masked; C_TEST_QA retained)
 │   ├── experiment.md         # User-level bootstrap experiment analysis (B = 10,000)
-│   └── scenarios.md          # Estimated counterfactual night P&L memo
+│   ├── scenarios.md          # Estimated counterfactual night P&L memo
+│   └── bonus.md              # Bonus A (day-order DiD) & Bonus B (4-wk night forecast)
 ├── sql/
 │   ├── q01.sql – q12.sql     # Standalone DuckDB SQL query per business question
 │   └── margin.sql            # Margin build-up (night/day, city, hour band × city)
@@ -47,7 +48,8 @@ End-to-end data audit, DuckDB cleaning pipeline, SQL business answers, unit econ
 │   ├── scenarios.py          # Counterfactual night P&L estimate generator
 │   ├── build_extract.py      # Builds anonymised app/data/ extracts
 │   ├── build_cfo_pdf.py      # Renders 1-page A4 reports/cfo_memo.pdf
-│   └── build_report.py       # Assembles reports/report.md and reports/report.pdf
+│   ├── build_report.py       # Assembles reports/report.md and reports/report.pdf
+│   └── bonus.py              # Bonus A (DiD) and Bonus B (4-wk forecast) generator
 ├── tests/
 │   └── test_dashboard.py     # 14 unittest + Streamlit AppTest checks
 ├── AGENTS.md                 # Confirmed schema, business rules & decisions
@@ -72,7 +74,8 @@ python src/run_answers.py
 python src/experiment.py
 python src/scenarios.py
 
-# 5. Build anonymised dashboard extract & run automated tests (14/14 checks)
+# 5. Run bonus analyses, build anonymised dashboard extract & run automated tests
+python src/bonus.py
 python src/build_extract.py
 python -m unittest discover -s tests -v
 

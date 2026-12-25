@@ -56,12 +56,26 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
     def test_no_raw_ids_in_app_data(self) -> None:
         forbidden_cols = {"customer_id", "order_id", "parent_order_id", "refund_order_id", "created_at", "created_at_ist"}
         id_pat = re.compile(r"^(C\d{6}|O\d{7}|T\d{7})")
-        for name, df in [("order_cube", self.oc), ("store_nights", self.sn), ("anon_user_orders", self.au), ("experiment_weekly", self.ew)]:
+        for p in sorted(DATA_DIR.glob("*.parquet")):
+            df = pd.read_parquet(p)
             overlap = forbidden_cols & set(df.columns)
-            self.assertEqual(overlap, set(), f"{name} contains forbidden columns: {overlap}")
+            self.assertEqual(overlap, set(), f"{p.name} contains forbidden columns: {overlap}")
             for col in df.select_dtypes(include=["object", "string"]).columns:
                 hits = df[col].astype(str).str.match(id_pat).any()
-                self.assertFalse(hits, f"{name}.{col} appears to contain raw customer/order IDs!")
+                self.assertFalse(hits, f"{p.name}.{col} appears to contain raw customer/order IDs!")
+
+    def test_bonus_files_and_tab_render_cleanly(self) -> None:
+        bonus_did = json.loads((DATA_DIR / "bonus_did.json").read_text(encoding="utf-8"))
+        self.assertEqual(bonus_did["total_users"], 42_000)
+        self.assertEqual(bonus_did["night_users"], 8_968)
+        self.assertEqual(bonus_did["non_night_users"], 33_032)
+        fc = pd.read_parquet(DATA_DIR / "bonus_forecast_daily.parquet")
+        self.assertEqual(len(fc), 28 * 4)
+        self.assertTrue((fc["lo95"] >= 0).all())
+        at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30)
+        at.run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.tabs), 5)
 
     def test_q1_total_delivered_orders_all_16_weeks(self) -> None:
         oc, sn, au = apply_filters(self.oc, self.sn, self.au, since_launch_only=False)
