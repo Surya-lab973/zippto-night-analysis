@@ -17,6 +17,7 @@ Verifies:
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -262,6 +264,83 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
         self.assertEqual(k.active_users, active)
         self.assertEqual(k.repeat_users, repeat)
         self.assertAlmostEqual(k.repeat_rate_pct, 100.0 * repeat / active, places=6)
+
+    def test_week_labels_and_launch_line_sorted_numerically(self) -> None:
+        from dashboard import ordered_week_labels
+
+        # Helper sorts numerically, deduplicates, and never sorts alphabetically (W10 after W9, not W1)
+        self.assertEqual(
+            ordered_week_labels([10, 2, 1, 16, 9, 2]),
+            ["W1", "W2", "W9", "W10", "W16"],
+        )
+
+        # Verify source parquet week label orders
+        expected_all = [f"W{w}" for w in range(1, 17)]
+        expected_launch = [f"W{w}" for w in range(9, 17)]
+        bw = pd.read_parquet(DATA_DIR / "bonus_weekly_did.parquet")
+        self.assertEqual(ordered_week_labels(bw["week_num"]), expected_all)
+        self.assertEqual(ordered_week_labels(bw["week_num"]).index("W9"), 8)
+        self.assertEqual(ordered_week_labels(self.ew["week_num"]), expected_launch)
+
+        # Verify live rendered dashboard: dropdown options + every week_label Vega-Lite chart spec
+        at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.sidebar.multiselect[2].options, expected_launch)
+
+        at.sidebar.radio[0].set_value("All 16 weeks (W1–W16)").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.sidebar.multiselect[2].options, expected_all)
+
+        expected_titles = {
+            "Weekly Delivered Orders": expected_all,
+            "Weekly On-Time %": expected_all,
+            "Weekly AOV": expected_all,
+            "Weekly Margin / Order": expected_all,
+            "Weekly Night Order Lift (%)": expected_launch,
+            "Weekly Day Orders per User": expected_all,
+        }
+        seen_titles: set[str] = set()
+        for chart in at.get("vega_lite_chart"):
+            spec = json.loads(chart.proto.spec)
+            title = spec.get("title", "")
+            if isinstance(title, dict):
+                title = title.get("text", "")
+            datasets = spec.get("datasets", {})
+            layers = spec.get("layer", [spec])
+            week_layers = [
+                lyr for lyr in layers if lyr.get("encoding", {}).get("x", {}).get("field") == "week_label"
+            ]
+            if not week_layers:
+                continue
+            self.assertIn(title, expected_titles, f"Unexpected week_label chart: {title!r}")
+            exp_order = expected_titles[title]
+            seen_titles.add(title)
+            for lyr in week_layers:
+                x_enc = lyr["encoding"]["x"]
+                self.assertEqual(
+                    x_enc.get("sort"),
+                    exp_order,
+                    f"{title!r} layer {lyr.get('mark')} has wrong week sort: {x_enc}",
+                )
+            if title == "Weekly Day Orders per User":
+                self.assertEqual(len(week_layers), 2)
+                rule_layers = [
+                    lyr
+                    for lyr in week_layers
+                    if (lyr.get("mark") == "rule" or (isinstance(lyr.get("mark"), dict) and lyr["mark"].get("type") == "rule"))
+                ]
+                self.assertEqual(len(rule_layers), 1)
+                ds_name = rule_layers[0]["data"]["name"]
+                if ds_name in datasets:
+                    rule_rows = datasets[ds_name]
+                else:
+                    proto_ds = {ds.name: ds for ds in chart.proto.datasets}
+                    self.assertIn(ds_name, proto_ds)
+                    tbl = pa.ipc.open_stream(io.BytesIO(proto_ds[ds_name].data.data)).read_all().to_pandas()
+                    rule_rows = tbl.to_dict(orient="records")
+                self.assertEqual(rule_rows, [{"week_label": "W9"}])
+
+        self.assertEqual(seen_titles, set(expected_titles.keys()))
 
 
 if __name__ == "__main__":

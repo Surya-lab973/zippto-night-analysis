@@ -279,6 +279,11 @@ def fmt_inr_short(v: float, signed: bool = False) -> str:
     return fmt_inr(v, signed=signed)
 
 
+def ordered_week_labels(week_nums) -> list[str]:
+    """Return week labels sorted numerically (W1..W16), never alphabetically."""
+    return [f"W{int(w)}" for w in sorted({int(w) for w in week_nums})]
+
+
 def fmt_pct(v: float, signed: bool = False) -> str:
     return f"{v:+.2f}%" if signed else f"{v:.2f}%"
 
@@ -819,6 +824,7 @@ def main() -> None:
         wk_grp["aov"] = wk_grp["gross_gmv"] / wk_grp["orders"]
         wk_grp["on_time_pct"] = 100.0 * wk_grp["on_time_orders"] / wk_grp["orders"]
         wk_grp["var_cm_per_ord"] = (wk_grp["net_rev"] - wk_grp["rider_cost"] - wk_grp["packaging_cost"]) / wk_grp["orders"]
+        wk_order = ordered_week_labels(wk_grp["week_num"])
         win_scale = alt.Scale(domain=["Night (15m SLA)", "Day (10m SLA)"], range=[ACCENT, DAY_BLUE])
 
         w1, w2 = st.columns(2)
@@ -827,7 +833,7 @@ def main() -> None:
                 alt.Chart(wk_grp)
                 .mark_line(point=True, strokeWidth=2)
                 .encode(
-                    x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                    x=alt.X("week_label:O", sort=wk_order, title="Week"),
                     y=alt.Y("orders:Q", title="Delivered Orders"),
                     color=alt.Color("window:N", scale=win_scale, title=None),
                     tooltip=["week_label", "window", "orders"],
@@ -839,7 +845,7 @@ def main() -> None:
                 alt.Chart(wk_grp)
                 .mark_line(point=True, strokeWidth=2)
                 .encode(
-                    x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                    x=alt.X("week_label:O", sort=wk_order, title="Week"),
                     y=alt.Y("on_time_pct:Q", title="On-Time %"),
                     color=alt.Color("window:N", scale=win_scale, title=None),
                     tooltip=["week_label", "window", alt.Tooltip("on_time_pct:Q", format=".2f")],
@@ -852,7 +858,7 @@ def main() -> None:
                 alt.Chart(wk_grp)
                 .mark_line(point=True, strokeWidth=2)
                 .encode(
-                    x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                    x=alt.X("week_label:O", sort=wk_order, title="Week"),
                     y=alt.Y("aov:Q", title="AOV (₹)"),
                     color=alt.Color("window:N", scale=win_scale, title=None),
                     tooltip=["week_label", "window", alt.Tooltip("aov:Q", format=",.2f")],
@@ -865,7 +871,7 @@ def main() -> None:
                 alt.Chart(wk_grp)
                 .mark_line(point=True, strokeWidth=2)
                 .encode(
-                    x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                    x=alt.X("week_label:O", sort=wk_order, title="Week"),
                     y=alt.Y("var_cm_per_ord:Q", title="₹ / Order"),
                     color=alt.Color("window:N", scale=win_scale, title=None),
                     tooltip=["week_label", "window", alt.Tooltip("var_cm_per_ord:Q", format=",.2f")],
@@ -904,23 +910,25 @@ def main() -> None:
             )
 
         st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+        exp_wk_sorted = exp_weekly.sort_values("week_num")
+        exp_wk_order = ordered_week_labels(exp_wk_sorted["week_num"])
         ex_left, ex_right = st.columns([1.35, 1.0])
         with ex_left:
             zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(strokeDash=[5, 4], color="#64748B", strokeWidth=1.2).encode(y="y:Q")
             err_bars = (
-                alt.Chart(exp_weekly)
+                alt.Chart(exp_wk_sorted)
                 .mark_errorbar(color=COST_SLATE, thickness=1.8)
                 .encode(
-                    x=alt.X("week_label:O", sort=exp_weekly["week_label"].tolist(), title="Week"),
+                    x=alt.X("week_label:O", sort=exp_wk_order, title="Week"),
                     y=alt.Y("lift_ci_lo:Q", title="% Lift vs Control"),
                     y2="lift_ci_hi:Q",
                 )
             )
             pts = (
-                alt.Chart(exp_weekly)
+                alt.Chart(exp_wk_sorted)
                 .mark_line(point=alt.OverlayMarkDef(filled=True, size=80, color=ACCENT), color=ACCENT, strokeWidth=2.2)
                 .encode(
-                    x=alt.X("week_label:O", sort=exp_weekly["week_label"].tolist()),
+                    x=alt.X("week_label:O", sort=exp_wk_order),
                     y="pct_lift:Q",
                     tooltip=[
                         "week_range",
@@ -932,10 +940,10 @@ def main() -> None:
                 )
             )
             pt_lbl = (
-                alt.Chart(exp_weekly)
+                alt.Chart(exp_wk_sorted)
                 .mark_text(dy=-14, fontSize=10, fontWeight="bold", color=TEXT_MAIN)
                 .encode(
-                    x=alt.X("week_label:O", sort=exp_weekly["week_label"].tolist()),
+                    x=alt.X("week_label:O", sort=exp_wk_order),
                     y="pct_lift:Q",
                     text=alt.Text("pct_lift:Q", format="+.1f"),
                 )
@@ -997,14 +1005,14 @@ def main() -> None:
 
         st.dataframe(
             pd.DataFrame({
-                "Week": exp_weekly["week_range"],
-                "Control / User": exp_weekly["control_per_user"].map(lambda x: f"{x:.4f}"),
-                "Free Delivery / User": exp_weekly["free_delivery_per_user"].map(lambda x: f"{x:.4f}"),
-                "Diff (T − C)": exp_weekly["abs_diff"].map(lambda x: f"{x:+.4f}"),
-                "% Lift": exp_weekly["pct_lift"].map(lambda x: fmt_pct(x, signed=True)),
-                "95% CI Low": exp_weekly["lift_ci_lo"].map(lambda x: fmt_pct(x, signed=True)),
-                "95% CI High": exp_weekly["lift_ci_hi"].map(lambda x: fmt_pct(x, signed=True)),
-                "p-value": exp_weekly["p_boot"].map(lambda x: "<0.0001" if x < 1e-4 else f"{x:.4f}"),
+                "Week": exp_wk_sorted["week_range"],
+                "Control / User": exp_wk_sorted["control_per_user"].map(lambda x: f"{x:.4f}"),
+                "Free Delivery / User": exp_wk_sorted["free_delivery_per_user"].map(lambda x: f"{x:.4f}"),
+                "Diff (T − C)": exp_wk_sorted["abs_diff"].map(lambda x: f"{x:+.4f}"),
+                "% Lift": exp_wk_sorted["pct_lift"].map(lambda x: fmt_pct(x, signed=True)),
+                "95% CI Low": exp_wk_sorted["lift_ci_lo"].map(lambda x: fmt_pct(x, signed=True)),
+                "95% CI High": exp_wk_sorted["lift_ci_hi"].map(lambda x: fmt_pct(x, signed=True)),
+                "p-value": exp_wk_sorted["p_boot"].map(lambda x: "<0.0001" if x < 1e-4 else f"{x:.4f}"),
             }),
             hide_index=True,
             width="stretch",
@@ -1036,12 +1044,17 @@ def main() -> None:
                 f"Welch p = {bonus_did['rct_did_day_p']:.4f} · W1–W8 pre-trend p = {bonus_did['pretrend_p']:.4f}",
             )
 
-        launch_rule = alt.Chart(pd.DataFrame({"week_label": ["W9"]})).mark_rule(strokeDash=[4, 4], color=COST_SLATE).encode(x="week_label:O")
+        bonus_wk_order = ordered_week_labels(bonus_wk_did["week_num"])
+        launch_rule = (
+            alt.Chart(pd.DataFrame({"week_label": ["W9"]}))
+            .mark_rule(strokeDash=[4, 4], color=COST_SLATE)
+            .encode(x=alt.X("week_label:O", sort=bonus_wk_order))
+        )
         wk_ch = (
             alt.Chart(bonus_wk_did)
             .mark_line(point=True, strokeWidth=2)
             .encode(
-                x=alt.X("week_label:O", sort=alt.EncodingSortField("week_num"), title="Week"),
+                x=alt.X("week_label:O", sort=bonus_wk_order, title="Week"),
                 y=alt.Y("day_orders_per_user:Q", title="Day Orders / User"),
                 color=alt.Color(
                     "cohort:N",
