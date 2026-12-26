@@ -162,3 +162,13 @@ Tracks AI-assisted steps, schema discoveries, decisions, and verification checks
 - Updated `app/ask_data.py` prompts to: (1) never label totals as "per order", (2) return **all cities** (no `LIMIT 1`) with both `cm_per_order_b` and `cm_total_b` for worst/best margin questions, and (3) show counts as **whole numbers** (no trailing `.0`).
 - Updated `src/build_report.py` §7 (AI Judgment) to include the Bonus B and Ask the Data mistakes (ranking by total, garbled `₹`/LaTeX `$` text, unrelated SLA remarks).
 - Rebuilt `reports/report.md` and `reports/report.pdf`; verified `18/18` consistent tables, `0` cutoffs (`max_sql_line = 96`), and expanded prompt regression assertions.
+
+## 2026-12-26 — Week Axis Sorting Fix (`ui-polish` branch)
+
+- **Bug found:** In **Weekly Day Orders per User** (`wk_ch + launch_rule`), `wk_ch` used `EncodingSortField("week_num")` (without an explicit `op`) while `launch_rule` encoded `x="week_label:O"` with no `sort` and no `week_num` column, causing Vega-Lite to merge the shared ordinal `x` domain alphabetically (`W1, W10, ..., W16, W2, ..., W9`) and misplace the `W9` launch line.
+- **Audit of every week axis & dropdown in `app/dashboard.py`:**
+  - Sidebar `Week` multiselect (`avail_weeks`): already sorted by integer `week_num` (`[9..16]` or `[1..16]`) with `format_func=lambda w: f"W{w}"`.
+  - **Weekly Trends** (4 charts: Delivered Orders, On-Time %, AOV, Margin / Order): previously used `EncodingSortField("week_num")` without `op` (`z0` in Margin / Order encodes only `y`, not `x`); updated all 4 to explicit `ordered_week_labels()` (`wk_order`).
+  - **Night Experiment** (`Weekly Night Order Lift (%)` + table): previously passed `exp_weekly["week_label"].tolist()` without sorting by `week_num`; updated to sort `exp_wk_sorted = exp_weekly.sort_values("week_num")`, pass explicit `exp_wk_order` to all 3 chart layers, and feed `exp_wk_sorted` to the table.
+  - **Weekly Day Orders per User** (`wk_ch + launch_rule`): updated **both** `wk_ch` and `launch_rule` to pass explicit `bonus_wk_order` (`['W1', ..., 'W16']`).
+- **Verification:** Added `test_week_labels_and_launch_line_sorted_numerically` in `tests/test_dashboard.py` checking `ordered_week_labels()`, the sidebar `Week` dropdown options, and every rendered Vega-Lite spec whose `x` axis uses `week_label`.
