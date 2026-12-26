@@ -340,6 +340,11 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
                     rule_rows = tbl.to_dict(orient="records")
                 self.assertEqual(rule_rows, [{"week_label": "W9"}])
 
+                # Legend labelLimit=0 prevents truncating "Non-night users (0 night orders)"
+                line_layers = [lyr for lyr in week_layers if lyr not in rule_layers]
+                self.assertEqual(len(line_layers), 1)
+                self.assertEqual(line_layers[0]["encoding"]["color"]["legend"]["labelLimit"], 0)
+
         self.assertEqual(seen_titles, set(expected_titles.keys()))
 
 

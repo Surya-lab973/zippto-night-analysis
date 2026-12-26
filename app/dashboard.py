@@ -203,6 +203,7 @@ def configure_altair_theme() -> None:
                         "titleColor": TEXT_MAIN,
                         "orient": "top",
                         "symbolType": "circle",
+                        "labelLimit": 0,
                     },
                     "title": {
                         "color": TEXT_MAIN,
@@ -1063,6 +1064,7 @@ def main() -> None:
                         range=[ACCENT, DAY_BLUE],
                     ),
                     title=None,
+                    legend=alt.Legend(labelLimit=0, orient="top"),
                 ),
                 tooltip=["week_label", "cohort", alt.Tooltip("day_orders_per_user:Q", format=".4f")],
             )
@@ -1128,36 +1130,36 @@ def main() -> None:
             width="stretch",
         )
 
-        bl, br = st.columns([1.25, 1.0])
-        with bl:
-            sum_df = pd.DataFrame(bonus_fc_sum["cities"])
-            st.markdown("#### Paid-Fee Forecast vs Break-Even *(est.)*")
-            st.dataframe(
-                pd.DataFrame({
-                    "City": sum_df["city"],
-                    "Selected Model": sum_df["model_selected"],
-                    "With-Offer Forecast": sum_df["forecast_avg_osn"].map(lambda x: f"{x:.1f}"),
-                    "Paid-Fee Forecast (est.)": sum_df["paid_fee_avg_osn"].map(lambda x: f"{x:.1f}"),
-                    "Opt B Break-Even": sum_df["be_opt_b_osn"].map(lambda x: f"{x:.1f}"),
-                    "Gap vs Break-Even": sum_df["gap_vs_be_osn"].map(lambda x: f"{x:+.1f}"),
-                }),
-                hide_index=True,
-                width="stretch",
-            )
-        with br:
-            st.markdown("#### 14-Day Holdout Metrics (W15–W16)")
-            st.dataframe(
-                pd.DataFrame({
-                    "City": bonus_holdout["city"],
-                    "Model": bonus_holdout["model"],
-                    "MAE (ord/day)": bonus_holdout["mae"].map(lambda x: f"{x:.2f}"),
-                    "RMSE (ord/day)": bonus_holdout["rmse"].map(lambda x: f"{x:.2f}"),
-                    "MAPE": bonus_holdout["mape_pct"].map(fmt_pct),
-                    "95% PI Cov.": bonus_holdout["cov95_pct"].map(lambda x: f"{x:.1f}%"),
-                }),
-                hide_index=True,
-                width="stretch",
-            )
+        sum_df = pd.DataFrame(bonus_fc_sum["cities"])
+        st.markdown("#### Paid-Fee Forecast vs Break-Even *(est.)*")
+        st.dataframe(
+            pd.DataFrame({
+                "City": sum_df["city"],
+                "Selected Model": sum_df["model_selected"],
+                "With-Offer Forecast": sum_df["forecast_avg_osn"].map(lambda x: f"{x:.1f}"),
+                "Paid-Fee Forecast (est.)": sum_df["paid_fee_avg_osn"].map(lambda x: f"{x:.1f}"),
+                "Opt B Break-Even": sum_df["be_opt_b_osn"].map(lambda x: f"{x:.1f}"),
+                "Gap vs Break-Even": sum_df["gap_vs_be_osn"].map(lambda x: f"{x:+.1f}"),
+            }),
+            hide_index=True,
+            width="stretch",
+        )
+
+        st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+
+        st.markdown("#### 14-Day Holdout Metrics (W15–W16)")
+        st.dataframe(
+            pd.DataFrame({
+                "City": bonus_holdout["city"],
+                "Model": bonus_holdout["model"],
+                "MAE (ord/day)": bonus_holdout["mae"].map(lambda x: f"{x:.2f}"),
+                "RMSE (ord/day)": bonus_holdout["rmse"].map(lambda x: f"{x:.2f}"),
+                "MAPE": bonus_holdout["mape_pct"].map(fmt_pct),
+                "95% PI Cov.": bonus_holdout["cov95_pct"].map(lambda x: f"{x:.1f}%"),
+            }),
+            hide_index=True,
+            width="stretch",
+        )
 
         with st.expander("Forecast caveats, interval meaning & holdout bias note", expanded=False):
             st.markdown(
