@@ -186,26 +186,33 @@ class TestDashboardExtractAndKPIs(unittest.TestCase):
         self.assertEqual(k_e.orders, 0)
         self._assert_no_nan(k_e)
 
-    def test_apptest_empty_filters_and_prelaunch_night_show_no_data(self) -> None:
+    def test_apptest_empty_filters_mean_all_and_prelaunch_night_shows_no_data(self) -> None:
         at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30)
         at.run()
         self.assertFalse(at.exception)
 
-        # Empty city filter -> shows "No data"
-        at.sidebar.multiselect[0].set_value([]).run()
-        self.assertFalse(at.exception)
-        info_texts = " ".join(el.value for el in at.info)
-        self.assertIn("No data", info_texts)
+        # Default multiselects are empty ([]) and mean "All" -> loads all 173,726 since-launch orders
+        for i in range(4):
+            self.assertEqual(at.sidebar.multiselect[i].value, [])
+        all_md = " ".join(el.value for el in at.markdown)
+        self.assertIn("173,726", all_md)
 
-        # Restore city, select All 16 weeks, Night only, W1-W8 -> shows "No data"
-        at.sidebar.multiselect[0].set_value(["Bengaluru", "Gurugram", "Hyderabad", "Mumbai"])
+        # Explicitly filter All 16 weeks, Night only, W1-W8 -> shows "No data"
         at.sidebar.radio[0].set_value("All 16 weeks (W1–W16)").run()
         self.assertFalse(at.exception)
         at.sidebar.multiselect[1].set_value([NIGHT_BAND])
         at.sidebar.multiselect[2].set_value([1, 2, 3, 4, 5, 6, 7, 8]).run()
         self.assertFalse(at.exception)
-        info_texts2 = " ".join(el.value for el in at.info)
-        self.assertIn("No data", info_texts2)
+        info_texts = " ".join(el.value for el in at.info)
+        self.assertIn("No data", info_texts)
+
+        # Clicking Reset returns all 4 multiselects to empty ([]) and restores full since-launch view
+        at.sidebar.button[0].click().run()
+        self.assertFalse(at.exception)
+        for i in range(4):
+            self.assertEqual(at.sidebar.multiselect[i].value, [])
+        reset_md = " ".join(el.value for el in at.markdown)
+        self.assertIn("173,726", reset_md)
 
     def test_apptest_single_group_with_prelaunch_weeks_warns(self) -> None:
         at = AppTest.from_file(str(APP_DIR / "dashboard.py"), default_timeout=30)

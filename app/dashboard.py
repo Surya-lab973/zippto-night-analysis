@@ -426,10 +426,10 @@ def main() -> None:
     def _reset_filters() -> None:
         st.session_state["f_period"] = "Since launch (W9–W16)"
         st.session_state["f_margin"] = "Option B — Primary (22% of refund)"
-        st.session_state["f_cities"] = all_cities
-        st.session_state["f_bands"] = all_bands
-        st.session_state["f_weeks"] = launch_weeks
-        st.session_state["f_groups"] = all_groups
+        st.session_state["f_cities"] = []
+        st.session_state["f_bands"] = []
+        st.session_state["f_weeks"] = []
+        st.session_state["f_groups"] = []
 
     if "f_period" not in st.session_state:
         _reset_filters()
@@ -450,51 +450,56 @@ def main() -> None:
         )
         margin_opt = "B" if margin_choice.startswith("Option B") else "C"
 
-        sel_cities = st.multiselect(
-            f"City ({'All' if len(st.session_state.get('f_cities', all_cities)) == len(all_cities) else len(st.session_state.get('f_cities', []))})",
+        raw_cities = st.multiselect(
+            "City",
             all_cities,
+            placeholder="All",
             key="f_cities",
         )
-        sel_bands = st.multiselect(
-            f"Hour band ({'All' if len(st.session_state.get('f_bands', all_bands)) == len(all_bands) else len(st.session_state.get('f_bands', []))})",
+        raw_bands = st.multiselect(
+            "Hour band",
             all_bands,
+            placeholder="All",
             key="f_bands",
         )
 
         avail_weeks = launch_weeks if since_launch_only else all_weeks_list
         # Keep stored weeks aligned when switching Period radio
-        curr_weeks = [w for w in st.session_state.get("f_weeks", avail_weeks) if w in avail_weeks]
-        if len(curr_weeks) == 0 and len(st.session_state.get("f_weeks", [])) > 0:
-            st.session_state["f_weeks"] = avail_weeks
-        elif len(curr_weeks) != len(st.session_state.get("f_weeks", [])):
-            st.session_state["f_weeks"] = curr_weeks
+        valid_stored_weeks = [w for w in st.session_state.get("f_weeks", []) if w in avail_weeks]
+        if valid_stored_weeks != st.session_state.get("f_weeks", []):
+            st.session_state["f_weeks"] = valid_stored_weeks
 
-        sel_weeks = st.multiselect(
-            f"Week ({'All' if len(st.session_state.get('f_weeks', avail_weeks)) == len(avail_weeks) else len(st.session_state.get('f_weeks', []))})",
+        raw_weeks = st.multiselect(
+            "Week",
             avail_weeks,
             format_func=lambda w: f"W{w}",
+            placeholder="All",
             key="f_weeks",
         )
-        sel_groups = st.multiselect(
-            f"Experiment group ({'All' if len(st.session_state.get('f_groups', all_groups)) == len(all_groups) else len(st.session_state.get('f_groups', []))})",
+        raw_groups = st.multiselect(
+            "Experiment group",
             all_groups,
+            placeholder="All",
             key="f_groups",
         )
+
+        # Empty selection means "All" for every filter
+        sel_cities = raw_cities if raw_cities else all_cities
+        sel_bands = raw_bands if raw_bands else all_bands
+        sel_weeks = raw_weeks if raw_weeks else avail_weeks
+        sel_groups = raw_groups if raw_groups else all_groups
 
         st.button("↺ Reset filters", on_click=_reset_filters, use_container_width=True)
 
         with st.expander("Definitions & SLA notes", expanded=False):
             st.markdown(
+                "- **Empty filter = All:** Leave any box blank to include all options.\n"
                 "- **Night:** `00:00–03:59 IST` (`04:00` excluded)\n"
                 "- **Since launch:** `≥ 2026-09-28 00:00 IST`\n"
                 "- **Repeat rate:** % of distinct active users in the filtered view with `≥ 2` delivered orders in that same view (recomputed dynamically, never averaged).\n"
                 "- **Promised SLA:** **15 min** at night vs **10 min** during day (`≤` inclusive).\n"
                 "- **Refund rule:** `cost_sheet.json` specifies none; Option B (22% of refund) is primary, Option C (100%) is sensitivity."
             )
-
-    if not sel_cities or not sel_bands or not sel_weeks or not sel_groups:
-        st.info("No data — select at least one value in every filter to display metrics.")
-        st.stop()
 
     oc_f, sn_f, au_f = apply_filters(
         order_cube,
@@ -573,6 +578,8 @@ def main() -> None:
             fmt_pct(kpis.on_time_pct),
             f"Avg {kpis.avg_delivered_minutes:.2f} min · 15m night / 10m day",
         )
+
+    st.markdown("<div style='height:0.9rem'></div>", unsafe_allow_html=True)
 
     with st.expander("Metric calculation details & store-cost note", expanded=False):
         st.markdown(
