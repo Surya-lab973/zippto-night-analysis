@@ -511,6 +511,37 @@ def build_pdf_from_markdown(md_text: str) -> None:
     in_code = False
     code_buf: list[str] = []
     pending_h4 = None
+    current_h3 = ""
+
+    def enforce_no_midword_wrap(rows: list[list[str]], col_ws: list[float], fsize: float, hpad: float) -> list[float]:
+        """Raise column floors to fit the widest single token (incl. Consolas inline code) inside total_w."""
+        total_w = sum(col_ws)
+        floors: list[float] = []
+        for c in range(len(rows[0])):
+            mx = 0.0
+            for r_idx, r in enumerate(rows):
+                if c >= len(r):
+                    continue
+                cell = r[c]
+                for code_tok in re.findall(r"`([^`]+)`", cell):
+                    for t in code_tok.split():
+                        mx = max(mx, pdfmetrics.stringWidth(t, "Consolas", 7.8))
+                plain = re.sub(r"`[^`]+`", " ", cell)
+                plain = re.sub(r"[*]", "", plain)
+                fn = "Segoe-Bold" if (r_idx == 0 or "**" in cell) else "Segoe"
+                for t in plain.split():
+                    mx = max(mx, pdfmetrics.stringWidth(t, fn, fsize))
+            floors.append(mx + 2 * hpad + 1.8)
+        deficit = sum(max(0.0, fl - w) for fl, w in zip(floors, col_ws))
+        if deficit <= 0:
+            return col_ws
+        # Take deficit strictly from columns that have slack above their own floor
+        out = [max(fl, w) for fl, w in zip(floors, col_ws)]
+        slacks = [max(0.0, o - fl) for o, fl in zip(out, floors)]
+        sum_slack = sum(slacks)
+        if sum_slack >= deficit and sum_slack > 0:
+            out = [o - deficit * (s / sum_slack) for o, s in zip(out, slacks)]
+        return out
 
     def flush_pending_h4() -> None:
         nonlocal pending_h4
@@ -544,6 +575,9 @@ def build_pdf_from_markdown(md_text: str) -> None:
 
         hpad = pad + 0.4
         col_ws = compute_col_widths(parsed, USABLE_W, fsize=fsize, hpad=hpad)
+        # Only section 5.2 table: enforce exact single-token floor so no word breaks mid-word
+        if current_h3.startswith("5.2 "):
+            col_ws = enforce_no_midword_wrap(parsed, col_ws, fsize=fsize, hpad=hpad)
         # Assert strictly within printable width
         assert abs(sum(col_ws) - USABLE_W) < 0.1
 
@@ -669,7 +703,8 @@ def build_pdf_from_markdown(md_text: str) -> None:
             continue
         if stripped.startswith("### "):
             flush_pending_h4()
-            story.append(Paragraph(clean_inline(stripped[4:]), s_h3))
+            current_h3 = stripped[4:].strip()
+            story.append(Paragraph(clean_inline(current_h3), s_h3))
             i += 1
             continue
         if stripped.startswith("#### "):
