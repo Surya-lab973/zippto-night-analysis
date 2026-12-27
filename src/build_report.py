@@ -516,13 +516,20 @@ def build_pdf_from_markdown(md_text: str) -> None:
     def enforce_no_midword_wrap(rows: list[list[str]], col_ws: list[float], fsize: float, hpad: float) -> list[float]:
         """Raise column floors to fit the widest single token (incl. Consolas inline code) inside total_w."""
         total_w = sum(col_ws)
+        n_cols = len(rows[0])
         floors: list[float] = []
-        for c in range(len(rows[0])):
+        for c in range(n_cols):
             mx = 0.0
             for r_idx, r in enumerate(rows):
                 if c >= len(r):
                     continue
                 cell = r[c]
+                if r_idx == 0 and n_cols >= 12:
+                    # Wide margin tables wrap snake_case headers cleanly at '_' via wrap_header_xml
+                    for t in re.split(r"[\s_]+", re.sub(r"[*`]", "", cell)):
+                        if t:
+                            mx = max(mx, pdfmetrics.stringWidth(t, "Segoe-Bold", fsize))
+                    continue
                 for code_tok in re.findall(r"`([^`]+)`", cell):
                     for t in code_tok.split():
                         mx = max(mx, pdfmetrics.stringWidth(t, "Consolas", 7.8))
@@ -575,9 +582,8 @@ def build_pdf_from_markdown(md_text: str) -> None:
 
         hpad = pad + 0.4
         col_ws = compute_col_widths(parsed, USABLE_W, fsize=fsize, hpad=hpad)
-        # Only section 5.2 table: enforce exact single-token floor so no word breaks mid-word
-        if current_h3.startswith("5.2 "):
-            col_ws = enforce_no_midword_wrap(parsed, col_ws, fsize=fsize, hpad=hpad)
+        # Enforce exact single-token floor on ALL tables so no word breaks mid-word
+        col_ws = enforce_no_midword_wrap(parsed, col_ws, fsize=fsize, hpad=hpad)
         # Assert strictly within printable width
         assert abs(sum(col_ws) - USABLE_W) < 0.1
 
