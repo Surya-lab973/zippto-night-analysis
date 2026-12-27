@@ -33,6 +33,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import (
     HRFlowable,
+    KeepTogether,
     PageBreak,
     Paragraph,
     Preformatted,
@@ -385,8 +386,54 @@ def clean_inline(text: str) -> str:
     return s
 
 
-def compute_col_widths(rows: list[list[str]], total_w: float) -> list[float]:
+def compute_col_widths(
+    rows: list[list[str]],
+    total_w: float,
+    fsize: float | None = None,
+    hpad: float = 2.7,
+) -> list[float]:
     n_cols = len(rows[0])
+    # For wide tables (>= 10 cols), guarantee exact single-line width for numeric data cells
+    # so no number ever wraps mid-digit onto a second line.
+    if n_cols >= 10 and fsize is not None:
+        num_pat = re.compile(r"^[₹+\-−]?\d[\d,\.\s%]*$")
+        min_ws: list[float] = []
+        pref_ws: list[float] = []
+        for c in range(n_cols):
+            data_plain = [re.sub(r"[*`]", "", r[c]) for r in rows[1:]] if len(rows) > 1 else []
+            data_fonts = ["Segoe-Bold" if "**" in r[c] else "Segoe" for r in rows[1:]] if len(rows) > 1 else []
+            max_dw = max(
+                (pdfmetrics.stringWidth(t, fn, fsize) for t, fn in zip(data_plain, data_fonts)),
+                default=0.0,
+            )
+            hdr_plain = re.sub(r"[*`]", "", rows[0][c])
+            hdr_w = pdfmetrics.stringWidth(hdr_plain, "Segoe-Bold", fsize)
+            is_numeric_col = bool(data_plain) and all(num_pat.match(t) or t in ("—", "") for t in data_plain)
+            if is_numeric_col:
+                req_min = max_dw + 2 * hpad + 1.4
+            elif n_cols >= 12:
+                # Short categorical labels (city, day_night, hour_band) stay single-line too
+                req_min = max_dw + 2 * hpad + 1.4
+            else:
+                req_min = min(max_dw, 54.0) + 2 * hpad + 1.4
+            # Also track minimum longest header token so headers wrap cleanly at spaces/_
+            hdr_toks = [t for t in re.split(r"[\s_]+", hdr_plain) if t]
+            hdr_tok_w = max((pdfmetrics.stringWidth(t, "Segoe-Bold", fsize) for t in hdr_toks), default=0.0) + 2 * hpad + 1.6
+            col_min = max(req_min, min(hdr_tok_w, req_min + 10.0) if n_cols >= 12 else hdr_tok_w)
+            min_ws.append(col_min)
+            pref_ws.append(max(col_min, max(max_dw, hdr_w) + 2 * hpad + 1.6))
+
+        sum_min = sum(min_ws)
+        if sum_min <= total_w:
+            extra = total_w - sum_min
+            gaps = [max(0.0, p - m) for p, m in zip(pref_ws, min_ws)]
+            sum_gaps = sum(gaps)
+            if sum_gaps > 0:
+                return [m + extra * (g / sum_gaps) for m, g in zip(min_ws, gaps)]
+            return [m + extra / n_cols for m in min_ws]
+        # Scale proportionally only as absolute last resort (checked by caller)
+        return [total_w * m / sum_min for m in min_ws]
+
     # Measure max readable word/content lengths per column (capped so one verbose column doesn't crush others)
     weights = []
     for c in range(n_cols):
@@ -397,6 +444,27 @@ def compute_col_widths(rows: list[list[str]], total_w: float) -> list[float]:
         weights.append(w)
     s = sum(weights)
     return [total_w * w / s for w in weights]
+
+
+def wrap_header_xml(text: str, max_w: float, fsize: float) -> str:
+    """Wrap snake_case header labels cleanly at '_' only when wider than cell width (no text altered)."""
+    plain = re.sub(r"[*`]", "", text)
+    if "_" not in plain or " " in plain:
+        return clean_inline(text)
+    if pdfmetrics.stringWidth(plain, "Segoe-Bold", fsize) <= max_w:
+        return clean_inline(text)
+    parts = plain.split("_")
+    lines: list[str] = []
+    cur = parts[0]
+    for nxt in parts[1:]:
+        cand = cur + "_" + nxt
+        if pdfmetrics.stringWidth(cand, "Segoe-Bold", fsize) <= max_w:
+            cur = cand
+        else:
+            lines.append(cur + "_")
+            cur = nxt
+    lines.append(cur)
+    return "<br/>".join(html.escape(ln, quote=False) for ln in lines)
 
 
 def wrap_code_block(code: str, max_chars: int = 98) -> str:
@@ -432,7 +500,7 @@ def build_pdf_from_markdown(md_text: str) -> None:
     s_title = ParagraphStyle("RTitle", fontName="Segoe-Bold", fontSize=18, leading=22, textColor=NAVY, spaceAfter=4)
     s_h2 = ParagraphStyle("RH2", fontName="Segoe-Bold", fontSize=12.5, leading=16, textColor=NAVY, spaceBefore=12, spaceAfter=4, keepWithNext=True)
     s_h3 = ParagraphStyle("RH3", fontName="Segoe-Bold", fontSize=10, leading=13, textColor=TEAL, spaceBefore=8, spaceAfter=3, keepWithNext=True)
-    s_h4 = ParagraphStyle("RH4", fontName="Segoe-Bold", fontSize=9, leading=11.5, textColor=NAVY, spaceBefore=6, spaceAfter=2, keepWithNext=True)
+    s_h4 = ParagraphStyle("RH4", fontName="Segoe-Bold", fontSize=9, leading=11.5, textColor=NAVY, spaceBefore=6, spaceAfter=3, keepWithNext=True)
     s_body = ParagraphStyle("RBody", fontName="Segoe", fontSize=8.7, leading=11.8, textColor=TEXT, spaceAfter=3)
     s_bullet = ParagraphStyle("RBullet", fontName="Segoe", fontSize=8.6, leading=11.6, textColor=TEXT, leftIndent=11, firstLineIndent=-7, spaceAfter=2)
     s_code = ParagraphStyle("RCode", fontName="Consolas", fontSize=6.8, leading=8.8, textColor=TEXT)
@@ -442,6 +510,13 @@ def build_pdf_from_markdown(md_text: str) -> None:
     i = 0
     in_code = False
     code_buf: list[str] = []
+    pending_h4 = None
+
+    def flush_pending_h4() -> None:
+        nonlocal pending_h4
+        if pending_h4 is not None:
+            story.append(pending_h4)
+            pending_h4 = None
 
     def flush_table(tbl_lines: list[str]) -> None:
         parsed = []
@@ -459,15 +534,16 @@ def build_pdf_from_markdown(md_text: str) -> None:
             aligns = [TA_LEFT] * n_cols
         # Dynamically scale table font size down for very wide tables so nothing wraps awkwardly
         if n_cols >= 12:
-            fsize, lead, pad = 5.4, 6.8, 2.2
+            fsize, lead, pad = 5.4, 6.9, 1.8
         elif n_cols >= 9:
-            fsize, lead, pad = 6.2, 7.6, 2.6
+            fsize, lead, pad = 6.0, 7.6, 2.2
         elif n_cols >= 7:
             fsize, lead, pad = 6.9, 8.6, 3.0
         else:
             fsize, lead, pad = 7.6, 9.6, 3.5
 
-        col_ws = compute_col_widths(parsed, USABLE_W)
+        hpad = pad + 0.4
+        col_ws = compute_col_widths(parsed, USABLE_W, fsize=fsize, hpad=hpad)
         # Assert strictly within printable width
         assert abs(sum(col_ws) - USABLE_W) < 0.1
 
@@ -486,9 +562,13 @@ def build_pdf_from_markdown(md_text: str) -> None:
                     leading=lead,
                     textColor=colors.white if r_idx == 0 else TEXT,
                     alignment=aligns[c_idx],
-                    wordWrap="CJK" if n_cols >= 12 else "LTR",
+                    wordWrap="LTR",
                 )
-                rl_cells.append(Paragraph(clean_inline(cell), st))
+                if r_idx == 0 and n_cols >= 10:
+                    cell_xml = wrap_header_xml(cell, col_ws[c_idx] - 2 * hpad - 0.5, fsize)
+                else:
+                    cell_xml = clean_inline(cell)
+                rl_cells.append(Paragraph(cell_xml, st))
             rl_rows.append(rl_cells)
 
         t = Table(rl_rows, colWidths=col_ws, repeatRows=1)
@@ -501,8 +581,8 @@ def build_pdf_from_markdown(md_text: str) -> None:
                     ("LINEBELOW", (0, 1), (-1, -1), 0.3, BORDER),
                     ("TOPPADDING", (0, 0), (-1, -1), pad),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
-                    ("LEFTPADDING", (0, 0), (-1, -1), pad + 0.5),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), pad + 0.5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), hpad),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), hpad),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ]
             )
@@ -524,27 +604,31 @@ def build_pdf_from_markdown(md_text: str) -> None:
                 wlines = wrapped.splitlines()
                 for wl in wlines:
                     max_code_len = max(max_code_len, len(wl))
-                # Split tall code blocks across table rows so ReportLab can paginate cleanly
-                chunk_rows = []
-                for start in range(0, len(wlines), 30):
-                    chunk_rows.append([Preformatted("\n".join(wlines[start:start + 30]), s_code)])
-                if not chunk_rows:
-                    chunk_rows = [[Preformatted("", s_code)]]
-                code_tbl = Table(chunk_rows, colWidths=[USABLE_W])
-                code_tbl.setStyle(
-                    TableStyle(
-                        [
-                            ("BACKGROUND", (0, 0), (-1, -1), CODE_BG),
-                            ("BOX", (0, 0), (-1, -1), 0.4, BORDER),
-                            ("TOPPADDING", (0, 0), (-1, -1), 3),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                        ]
-                    )
-                )
-                story.append(Spacer(1, 1.5))
-                story.append(code_tbl)
+                # Split tall code blocks into <=30-line chunks so ReportLab can paginate cleanly
+                # while guaranteeing any preceding #### Q heading stays on the same page as chunk 0.
+                chunks = [wlines[start:start + 30] for start in range(0, len(wlines), 30)] or [[""]]
+                code_style_base = [
+                    ("BACKGROUND", (0, 0), (-1, -1), CODE_BG),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ]
+                for c_idx, chunk in enumerate(chunks):
+                    ct = Table([[Preformatted("\n".join(chunk), s_code)]], colWidths=[USABLE_W])
+                    box_lines = [("LINEBEFORE", (0, 0), (0, -1), 0.4, BORDER), ("LINEAFTER", (-1, 0), (-1, -1), 0.4, BORDER)]
+                    if c_idx == 0:
+                        box_lines.append(("LINEABOVE", (0, 0), (-1, 0), 0.4, BORDER))
+                    if c_idx == len(chunks) - 1:
+                        box_lines.append(("LINEBELOW", (0, -1), (-1, -1), 0.4, BORDER))
+                    ct.setStyle(TableStyle(code_style_base + box_lines))
+                    if c_idx == 0 and pending_h4 is not None:
+                        story.append(KeepTogether([pending_h4, ct]))
+                        pending_h4 = None
+                    else:
+                        if c_idx == 0:
+                            story.append(Spacer(1, 1.5))
+                        story.append(ct)
                 story.append(Spacer(1, 3.5))
             i += 1
             continue
@@ -559,10 +643,12 @@ def build_pdf_from_markdown(md_text: str) -> None:
             i += 1
             continue
         if stripped == "---":
+            flush_pending_h4()
             story.append(HRFlowable(width="100%", thickness=0.6, color=BORDER, spaceBefore=4, spaceAfter=4))
             i += 1
             continue
         if stripped.startswith("|") and stripped.endswith("|"):
+            flush_pending_h4()
             tbl_buf = []
             while i < len(lines) and lines[i].strip().startswith("|"):
                 tbl_buf.append(lines[i])
@@ -570,31 +656,39 @@ def build_pdf_from_markdown(md_text: str) -> None:
             flush_table(tbl_buf)
             continue
         if stripped.startswith("# "):
+            flush_pending_h4()
             story.append(Paragraph(clean_inline(stripped[2:]), s_title))
             i += 1
             continue
         if stripped.startswith("## "):
+            flush_pending_h4()
             if stripped.startswith("## 4.") or stripped.startswith("## 5."):
                 story.append(PageBreak())
             story.append(Paragraph(clean_inline(stripped[3:]), s_h2))
             i += 1
             continue
         if stripped.startswith("### "):
+            flush_pending_h4()
             story.append(Paragraph(clean_inline(stripped[4:]), s_h3))
             i += 1
             continue
         if stripped.startswith("#### "):
-            story.append(Paragraph(clean_inline(stripped[5:]), s_h4))
+            flush_pending_h4()
+            pending_h4 = Paragraph(clean_inline(stripped[5:]), s_h4)
             i += 1
             continue
         if stripped.startswith("- ") or re.match(r"^\d+\.\s+", stripped):
+            flush_pending_h4()
             bullet_txt = re.sub(r"^- ", "•  ", stripped)
             story.append(Paragraph(clean_inline(bullet_txt), s_bullet))
             i += 1
             continue
 
+        flush_pending_h4()
         story.append(Paragraph(clean_inline(stripped), s_body))
         i += 1
+
+    flush_pending_h4()
 
     doc.build(story, canvasmaker=NumberedCanvas)
     pdf_bytes = OUT_PDF.read_bytes()
